@@ -798,6 +798,33 @@ for (var v26i = 0; v26i < v26Simp.length; v26i++) {
 }
 assert(v26Leaks.length === 0, 'v26 auth gate UI strings convert cleanly to Simplified (leaked: ' + v26Leaks.join('') + ')');
 
+// 26. v27 4-page Setup Wizard UI strings Simplified Chinese check
+var v27Copy = [
+  '快速情境',
+  '客戶背景',
+  '產品與模式',
+  '形象與開始',
+  '直接進入對話室',
+  '下一頁：客戶背景',
+  '下一頁：產品與模式',
+  '下一頁：形象與開始',
+  '上一頁',
+  '第 2 頁・設定客戶畫像與背景',
+  '第 3 頁・選擇產品模組與練習模式',
+  '第 4 頁・選擇真人形象並確認開始',
+  '本場模擬設定總覽',
+  '已選模組預覽',
+  '進入模擬對話室',
+  '儲存為我的預設'
+].join('\n');
+var v27Simp = NS.I18n.toSimp(v27Copy);
+var v27Leaks = [];
+for (var v27i = 0; v27i < v27Simp.length; v27i++) {
+  var v27c = v27Simp.charAt(v27i);
+  if (forbiddenTC.indexOf(v27c) !== -1 && v27Leaks.indexOf(v27c) === -1) v27Leaks.push(v27c);
+}
+assert(v27Leaks.length === 0, 'v27 4-page wizard UI strings convert cleanly to Simplified (leaked: ' + v27Leaks.join('') + ')');
+
 print('\n=== SUMMARY ===');
 print('PASSED: ' + passed + ' | FAILED: ' + failed);
 if (failed > 0) {

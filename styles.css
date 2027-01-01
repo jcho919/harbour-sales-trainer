@@ -2962,6 +2962,223 @@ body.auth-locked .main-container {
   }
 }
 
+/* ==================== Setup 4-Page Wizard ==================== */
+.setup-stepper-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--hf-surface);
+  border: 1px solid var(--hf-border);
+  border-radius: var(--radius-lg);
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  box-shadow: var(--hf-shadow-sm);
+  flex-wrap: wrap;
+}
+
+.setup-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.setup-step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--hf-border);
+  background: var(--hf-surface-alt);
+  color: var(--hf-ink-muted);
+  border-radius: var(--radius-pill);
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  transition: all 0.16s ease;
+  justify-content: center;
+}
+
+.setup-step-btn:hover {
+  border-color: var(--hf-gold);
+  color: var(--hf-ink);
+}
+
+.setup-step-btn.done {
+  border-color: rgba(23, 114, 69, 0.35);
+  background: var(--hf-emerald-soft);
+  color: var(--hf-emerald);
+}
+
+.setup-step-btn.active {
+  background: linear-gradient(135deg, #9A2229, #77151B);
+  border-color: var(--hf-crimson);
+  color: #FFFFFF;
+  box-shadow: 0 3px 10px rgba(139, 29, 36, 0.22);
+}
+
+.setup-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.setup-step-btn.done .setup-step-num {
+  background: var(--hf-emerald);
+  color: #FFFFFF;
+}
+
+.setup-step-btn.active .setup-step-num {
+  background: var(--hf-gold);
+  color: #3E0C0F;
+}
+
+.setup-step-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.setup-step-counter {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.setup-step-pane {
+  animation: stepFadeIn 0.22s ease;
+}
+
+@keyframes stepFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.setup-wizard-nav-card {
+  padding: 14px 18px;
+  margin-top: 4px;
+}
+
+.setup-wizard-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--hf-border);
+  flex-wrap: wrap;
+}
+
+.setup-wizard-nav-card .setup-wizard-nav {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.setup-final-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.setup-module-preview,
+.setup-review-summary {
+  background: linear-gradient(180deg, #FFFCF6 0%, #FAF3E6 100%);
+  border: 1.5px solid rgba(197, 155, 78, 0.38);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.setup-summary-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--hf-crimson-dark);
+}
+
+.setup-summary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.setup-summary-desc {
+  font-size: 13px;
+  color: var(--hf-ink-muted);
+  line-height: 1.5;
+}
+
+@media (max-width: 680px) {
+  .setup-stepper-wrap {
+    padding: 8px 10px;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .setup-stepper {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+
+  .setup-step-btn {
+    flex-direction: column;
+    gap: 3px;
+    padding: 7px 4px;
+    border-radius: 12px;
+    font-size: 11px;
+  }
+
+  .setup-step-num {
+    width: 20px;
+    height: 20px;
+    font-size: 11px;
+  }
+
+  .setup-step-counter {
+    display: none;
+  }
+
+  .setup-wizard-nav-card {
+    padding: 12px 14px;
+  }
+
+  .setup-wizard-nav {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 9px;
+    margin-top: 16px;
+    padding-top: 14px;
+  }
+
+  .setup-wizard-nav .btn,
+  .setup-final-actions .btn {
+    width: 100%;
+    min-height: 46px;
+    justify-content: center;
+  }
+
+  .setup-final-actions {
+    flex-direction: column-reverse;
+    width: 100%;
+  }
+}
+
 /* ==================== Print PDF Styles ==================== */
 @media print {
   .app-header,

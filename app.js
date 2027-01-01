@@ -15,7 +15,7 @@
   var AuthGate = NS.AuthGate;
 
   var HISTORY_KEY = 'hf_trainer_history';
-  var APP_VERSION = '26';
+  var APP_VERSION = '27';
 
   var initConfig = JSON.parse(JSON.stringify(Presets.QUICK_PRESETS[0].config));
   if (Avatars && !initConfig.avatarId) {
@@ -52,6 +52,7 @@
     handsFreeSuppressed: false,
     avatarCtrl: null,
     avatarDrawerOpen: false,
+    setupStep: 1,
     editingCustomBgId: '',
     caseInputMode: 'text',
     editingCaseId: '',
@@ -646,6 +647,84 @@
           renderSetupView();
         });
       }
+    }
+
+    syncSetupWizardUI();
+  }
+
+  function syncSetupWizardUI() {
+    var step = Math.max(1, Math.min(4, Number(state.setupStep) || 1));
+    state.setupStep = step;
+    var panes = document.querySelectorAll('.setup-step-pane');
+    for (var i = 0; i < panes.length; i++) {
+      var pStep = Number(panes[i].getAttribute('data-setup-step'));
+      panes[i].classList.toggle('hidden', pStep !== step);
+    }
+    var btns = document.querySelectorAll('[data-goto-step]');
+    for (var j = 0; j < btns.length; j++) {
+      var bStep = Number(btns[j].getAttribute('data-goto-step'));
+      btns[j].classList.toggle('active', bStep === step);
+      btns[j].classList.toggle('done', bStep < step);
+    }
+    var counter = $('setup-step-counter');
+    if (counter) {
+      counter.textContent = T('第 ') + step + ' / 4 ' + T('頁');
+    }
+    renderSetupLiveSummaries();
+  }
+
+  function setSetupStep(stepNum) {
+    var next = Math.max(1, Math.min(4, Number(stepNum) || 1));
+    // Capture custom background draft values if leaving step 2
+    if (state.setupStep === 2 && (state.config.background === (Presets.CUSTOM_BACKGROUND_ID || '__custom__') || state.editingCustomBgId)) {
+      state.config.customBackground = readCustomBgForm();
+    }
+    state.setupStep = next;
+    syncSetupWizardUI();
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
+  }
+
+  function renderSetupLiveSummaries() {
+    var pMod = Knowledge.getModule(state.config.primaryModule);
+    var sMod = state.config.secondaryModule ? Knowledge.getModule(state.config.secondaryModule) : null;
+    if (sMod && sMod.id === pMod.id) sMod = null;
+    var modeLabel = state.config.mode === 'exam' ? T('考試模式（隱藏提示與心理分析）') : T('訓練模式（含提示與心理分析）');
+
+    var modBox = $('setup-module-preview');
+    if (modBox && pMod) {
+      var qCount = (pMod.qaScenarios ? pMod.qaScenarios.length : 0) + (sMod && sMod.qaScenarios ? sMod.qaScenarios.length : 0);
+      modBox.innerHTML =
+        '<div class="setup-summary-title">' + escapeHtml(T('已選模組預覽')) + '</div>' +
+        '<div class="setup-summary-chips">' +
+          '<span class="chip crimson">' + escapeHtml(T(pMod.category)) + '・' + escapeHtml(T(pMod.shortName)) + '</span>' +
+          (sMod ? '<span class="chip gold">＋ ' + escapeHtml(T(sMod.shortName)) + '</span>' : '') +
+          '<span class="chip emerald">' + escapeHtml(T('共 ') + qCount + T(' 組實戰題')) + '</span>' +
+          '<span class="chip slate">' + escapeHtml(modeLabel) + '</span>' +
+        '</div>' +
+        (pMod.description ? '<div class="setup-summary-desc">' + escapeHtml(T(pMod.description)) + '</div>' : '');
+    }
+
+    var revBox = $('setup-review-summary');
+    if (revBox) {
+      var roleObj = Presets.findById(Presets.USER_ROLES, state.config.userRole || 'agent');
+      var bgObj = Presets.resolveBackground ? Presets.resolveBackground(state.config) : Presets.findById(Presets.BACKGROUNDS, state.config.background);
+      var attObj = Presets.findById(Presets.ATTITUDES, state.config.attitude);
+      var intObj = Presets.findById(Presets.INTEREST_LEVELS, state.config.interest);
+      var diaObj = Presets.findById(Presets.DIALECTS, state.config.dialect);
+      var avObj = Avatars && Avatars.getAvatar ? Avatars.getAvatar(state.config.avatarId) : null;
+      var cName = String(state.config.clientName || bgObj.defaultNameMainland || '客戶').trim();
+      var bgLabel = bgObj.label + (bgObj.age ? ('（' + bgObj.age + T(' 歲') + '）') : '');
+      revBox.innerHTML =
+        '<div class="setup-summary-title">' + escapeHtml(T('本場模擬設定總覽')) + '</div>' +
+        '<div class="setup-summary-chips">' +
+          '<span class="chip crimson">' + escapeHtml(T(roleObj.shortLabel)) + '</span>' +
+          '<span class="chip gold">' + escapeHtml(T(cName)) + '・' + escapeHtml(T(bgLabel)) + '</span>' +
+          '<span class="chip">' + escapeHtml(T(attObj.label)) + ' / ' + escapeHtml(T(intObj.label)) + '</span>' +
+          '<span class="chip slate">' + escapeHtml(T(diaObj.shortLabel)) + '</span>' +
+          '<span class="chip crimson">' + escapeHtml(T(pMod.shortName)) + (sMod ? ' ＋ ' + escapeHtml(T(sMod.shortName)) : '') + '</span>' +
+          '<span class="chip emerald">' + escapeHtml(modeLabel) + '</span>' +
+          (avObj ? '<span class="chip slate">' + escapeHtml(T('形象：') + T(avObj.label)) + '</span>' : '') +
+        '</div>';
     }
   }
 
@@ -3282,6 +3361,29 @@
     });
 
     $('btn-start-session').addEventListener('click', startNewSession);
+    var quickStartBtn = $('btn-quick-start-session');
+    if (quickStartBtn) quickStartBtn.addEventListener('click', startNewSession);
+
+    var stepperBtns = document.querySelectorAll('[data-goto-step]');
+    for (var sIdx = 0; sIdx < stepperBtns.length; sIdx++) {
+      stepperBtns[sIdx].addEventListener('click', function () {
+        setSetupStep(Number(this.getAttribute('data-goto-step')));
+      });
+    }
+    var navPairs = [
+      ['btn-step-next-1', 2],
+      ['btn-step-prev-2', 1],
+      ['btn-step-next-2', 3],
+      ['btn-step-prev-3', 2],
+      ['btn-step-next-3', 4],
+      ['btn-step-prev-4', 3]
+    ];
+    for (var np = 0; np < navPairs.length; np++) {
+      (function (id, targetStep) {
+        var el = $(id);
+        if (el) el.addEventListener('click', function () { setSetupStep(targetStep); });
+      })(navPairs[np][0], navPairs[np][1]);
+    }
 
     // Chat listeners
     $('btn-send-msg').addEventListener('click', handleSendMessage);
