@@ -15,7 +15,7 @@
   var AuthGate = NS.AuthGate;
 
   var HISTORY_KEY = 'hf_trainer_history';
-  var APP_VERSION = '31';
+  var APP_VERSION = '32';
 
   var initConfig = JSON.parse(JSON.stringify(Presets.QUICK_PRESETS[0].config));
   if (Avatars && !initConfig.avatarId) {

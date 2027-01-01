@@ -52,6 +52,25 @@
       : 'input_audio_buffer.append';
   }
 
+  function getQwenRelayCandidates(settings, caps) {
+    var s = settings || {};
+    var customProxy = String(s.qwenWsProxyUrl || '').trim();
+    if (customProxy) return [customProxy];
+    var list = [];
+    if (caps && caps.qwenProxyReady && caps.qwenProxyPort) {
+      var capUrl = 'ws://127.0.0.1:' + caps.qwenProxyPort + '/qwen-live';
+      list.push(capUrl);
+    }
+    var defaults = [
+      'ws://127.0.0.1:8766/qwen-live',
+      'ws://127.0.0.1:8767/qwen-live'
+    ];
+    for (var i = 0; i < defaults.length; i++) {
+      if (list.indexOf(defaults[i]) === -1) list.push(defaults[i]);
+    }
+    return list;
+  }
+
   function buildQwenSessionUpdatePayload(session, options) {
     var opts = options || {};
     var cfg = (session && session.config) || {};
@@ -488,6 +507,7 @@
     var activeProvider = 'gemini';
     var qwenAudioAppendType = 'session.input_audio.append';
     var qwenSetupTimer = null;
+    var qwenConnectTimer = null;
     var manualStop = false;
     var setupDone = false;
     var muted = false;
@@ -662,6 +682,10 @@
       if (qwenSetupTimer) {
         clearTimeout(qwenSetupTimer);
         qwenSetupTimer = null;
+      }
+      if (qwenConnectTimer) {
+        clearTimeout(qwenConnectTimer);
+        qwenConnectTimer = null;
       }
       flushPlayback();
       teardownCapture();
@@ -976,202 +1000,263 @@
     function connectQwenRelay(settings, mediaStream) {
       if (!active || manualStop) return;
       var VoiceEngine = getNS().VoiceEngine;
-      var resolveRelay = function () {
+      var resolveCaps = function () {
         var customProxy = String(settings.qwenWsProxyUrl || '').trim();
-        if (customProxy) return Promise.resolve(customProxy);
+        if (customProxy) return Promise.resolve({});
         var caps = VoiceEngine && VoiceEngine.getCapabilities ? VoiceEngine.getCapabilities() : {};
-        if (caps.qwenProxyReady && caps.qwenProxyPort) {
-          return Promise.resolve('ws://127.0.0.1:' + caps.qwenProxyPort + '/qwen-live');
+        if (caps && caps.qwenProxyReady && caps.qwenProxyPort) {
+          return Promise.resolve(caps);
         }
         if (VoiceEngine && VoiceEngine.detectLocalServer) {
           return VoiceEngine.detectLocalServer(true).then(function (c2) {
-            if (c2 && c2.qwenProxyReady && c2.qwenProxyPort) {
-              return 'ws://127.0.0.1:' + c2.qwenProxyPort + '/qwen-live';
-            }
-            return '';
+            return c2 || caps || {};
+          }).catch(function () {
+            return caps || {};
           });
         }
-        return Promise.resolve('');
+        return Promise.resolve(caps || {});
       };
 
-      resolveRelay().then(function (relayUrl) {
+      resolveCaps().then(function (caps) {
         if (!active || manualStop) return;
-        if (!relayUrl) {
-          teardownAll();
-          emitState('disconnected');
-          if (opts.onError) {
-            opts.onError('瀏覽器無法直接附加阿里雲 Authorization 標頭；請在電腦啟動「啟動練習.command」（內建本地中繼），或於 AI 設定填入自訂 WebSocket 中繼網址。');
-          }
-          if (opts.onClose) opts.onClose(0, 'qwen-proxy-missing');
-          return;
-        }
+        var relayCandidates = getQwenRelayCandidates(settings, caps);
         var targetWsUrl = buildQwenLiveWsUrl(settings);
         var isNativeLive = targetWsUrl.indexOf('/api-ws/v1/live') !== -1;
-        var qwenSessionSent = false;
-        var qwenMinimalRetried = false;
         qwenAudioAppendType = getQwenAudioAppendType(targetWsUrl);
         currentModel = settings.qwenLiveModel || 'qwen-audio-4-live';
         emitState('connecting', currentModel);
 
-        function sendQwenSessionUpdate() {
-          if (qwenSetupTimer) {
-            clearTimeout(qwenSetupTimer);
-            qwenSetupTimer = null;
+        function tryRelayCandidate(idx) {
+          if (!active || manualStop) return;
+          if (idx >= relayCandidates.length) {
+            teardownAll();
+            emitState('disconnected');
+            var loc = global.location;
+            var host = loc ? String(loc.hostname || '').toLowerCase() : '';
+            var isRemoteHttps = Boolean(loc && loc.protocol === 'https:' && host !== 'localhost' && host !== '127.0.0.1');
+            if (opts.onError) {
+              opts.onError(
+                isRemoteHttps
+                  ? '未能連上本機 Qwen 中繼（目前在線上 HTTPS 頁面）。若在本機電腦使用，請確認已啟動「啟動練習.command」或改開 http://localhost:8765/index.html；若在手機或異地使用，請於 AI 設定填入 wss:// 自訂中繼網址（或改用 Gemini 即時通話）。'
+                  : '瀏覽器無法直接附加阿里雲 Authorization 標頭；請在電腦啟動「啟動練習.command」（內建本地中繼），或於 AI 設定填入自訂 WebSocket 中繼網址。'
+              );
+            }
+            if (opts.onClose) opts.onClose(0, 'qwen-proxy-missing');
+            return;
           }
-          if (!active || manualStop || !ws || ws.readyState !== 1 || qwenSessionSent) return;
-          qwenSessionSent = true;
-          var sessPayload = buildQwenSessionUpdatePayload(opts.session, {
-            model: currentModel,
-            isNativeLive: isNativeLive,
-            qwenVoice: settings.qwenVoice,
-            gender: opts.gender,
-            uiLang: opts.uiLang,
-            useSmartTurn: true
-          });
-          try { ws.send(JSON.stringify(sessPayload)); } catch (e) { /* ignore */ }
-        }
 
-        try {
-          ws = new global.WebSocket(relayUrl);
-        } catch (e) {
-          teardownAll();
-          emitState('disconnected');
-          if (opts.onError) opts.onError('無法建立 Qwen 中繼連線：' + (e.message || e));
-          return;
-        }
-        ws.onopen = function () {
-          if (!active || manualStop) return;
-          try {
-            ws.send(JSON.stringify({
-              type: 'proxy.connect',
-              url: targetWsUrl,
-              apiKey: settings.apiKey
-            }));
-          } catch (err) {
-            if (opts.onError) opts.onError('Qwen 中繼握手失敗：' + (err.message || err));
-          }
-        };
-        ws.onmessage = function (ev) {
-          if (!active || manualStop) return;
-          var txt = typeof ev.data === 'string' ? ev.data : '';
-          if (!txt) return;
-          var data;
-          try { data = JSON.parse(txt); } catch (e) { return; }
-          var evType = String(data.type || '');
-          if (evType === 'proxy.connected') {
-            if (qwenSetupTimer) clearTimeout(qwenSetupTimer);
-            qwenSetupTimer = setTimeout(function () {
-              qwenSetupTimer = null;
-              if (!qwenSessionSent) sendQwenSessionUpdate();
-            }, 1200);
-            return;
-          }
-          if (evType === 'proxy.error' || evType === 'error') {
-            var msg = String(data.message || (data.error && data.error.message) || 'Qwen Live 連線錯誤');
-            if (/Unsupported value 'input_audio_buffer\.append'/i.test(msg)) {
-              qwenAudioAppendType = 'session.input_audio.append';
-              return;
+          var relayUrl = relayCandidates[idx];
+          var qwenSessionSent = false;
+          var qwenMinimalRetried = false;
+          var candidateOpened = false;
+          var candidateFailed = false;
+          var sock = null;
+
+          function advanceCandidate() {
+            if (candidateOpened || candidateFailed || manualStop || !active) return;
+            candidateFailed = true;
+            if (qwenConnectTimer) {
+              clearTimeout(qwenConnectTimer);
+              qwenConnectTimer = null;
             }
-            if (/Unsupported value 'session\.input_audio\.append'/i.test(msg)) {
-              qwenAudioAppendType = 'input_audio_buffer.append';
-              return;
-            }
-            if (!setupDone && !qwenMinimalRetried && /InvalidParameter|request parameter is invalid/i.test(msg)) {
-              qwenMinimalRetried = true;
+            if (sock) {
               try {
-                ws.send(JSON.stringify({
-                  type: 'session.update',
-                  event_id: 'setup_min_' + Date.now(),
-                  session: {
-                    modalities: ['text', 'audio'],
-                    voice: resolveQwenVoice(settings.qwenVoice, opts.gender, opts.session && opts.session.config ? opts.session.config.clientName : ''),
-                    instructions: buildLiveSystemPrompt(opts.session, opts.uiLang)
-                  }
-                }));
+                sock.onopen = null;
+                sock.onmessage = null;
+                sock.onerror = null;
+                sock.onclose = null;
+                if (sock.readyState === 0 || sock.readyState === 1) sock.close();
               } catch (e) { /* ignore */ }
-              return;
             }
-            if (opts.onError) opts.onError('Qwen Audio 4 Live 錯誤：' + msg.slice(0, 140));
-            return;
+            if (ws === sock) ws = null;
+            tryRelayCandidate(idx + 1);
           }
-          if (evType === 'session.created') {
+
+          function sendQwenSessionUpdate() {
             if (qwenSetupTimer) {
               clearTimeout(qwenSetupTimer);
               qwenSetupTimer = null;
             }
-            if (!qwenSessionSent) sendQwenSessionUpdate();
+            if (!active || manualStop || !ws || ws.readyState !== 1 || qwenSessionSent) return;
+            qwenSessionSent = true;
+            var sessPayload = buildQwenSessionUpdatePayload(opts.session, {
+              model: currentModel,
+              isNativeLive: isNativeLive,
+              qwenVoice: settings.qwenVoice,
+              gender: opts.gender,
+              uiLang: opts.uiLang,
+              useSmartTurn: true
+            });
+            try { ws.send(JSON.stringify(sessPayload)); } catch (e) { /* ignore */ }
+          }
+
+          try {
+            sock = new global.WebSocket(relayUrl);
+            ws = sock;
+          } catch (e) {
+            advanceCandidate();
             return;
           }
-          if (evType === 'session.updated') {
-            if (!setupDone) {
-              setupDone = true;
-              emitState('listening', currentModel);
-              if (mediaStream) startMicStreaming(mediaStream);
+
+          if (qwenConnectTimer) clearTimeout(qwenConnectTimer);
+          qwenConnectTimer = setTimeout(function () {
+            qwenConnectTimer = null;
+            if (!candidateOpened) advanceCandidate();
+          }, 2500);
+
+          sock.onopen = function () {
+            if (candidateFailed || !active || manualStop) return;
+            candidateOpened = true;
+            if (qwenConnectTimer) {
+              clearTimeout(qwenConnectTimer);
+              qwenConnectTimer = null;
             }
-            return;
-          }
-          if (evType === 'input_audio_buffer.speech_started' || evType === 'session.input_audio.speech_started' || evType === 'session.interrupted') {
-            flushPlayback();
-            finalizePendingClient();
-            emitState('listening');
-            return;
-          }
-          if (evType === 'session.output_audio.delta' || evType === 'response.audio.delta' || evType === 'response.output_audio.delta') {
-            var b64Audio = data.delta || data.audio || '';
-            if (b64Audio) schedulePcmChunk(b64Audio, 24000);
-            return;
-          }
-          if (evType === 'session.input_transcript.delta') {
-            var inDelta = sanitizeLiveTranscript(data.delta || data.text || '');
-            if (inDelta) {
-              curUserText = sanitizeLiveTranscript(curUserText + inDelta);
-              if (opts.onUserTranscript) opts.onUserTranscript(curUserText, false);
+            try {
+              sock.send(JSON.stringify({
+                type: 'proxy.connect',
+                url: targetWsUrl,
+                apiKey: settings.apiKey
+              }));
+            } catch (err) {
+              if (opts.onError) opts.onError('Qwen 中繼握手失敗：' + (err.message || err));
             }
-            return;
-          }
-          if (evType === 'conversation.item.input_audio_transcription.completed' || evType === 'session.input_transcript.completed') {
-            var fullIn = sanitizeLiveTranscript(data.transcript || data.text || '');
-            if (fullIn) {
-              curUserText = fullIn;
+          };
+
+          sock.onmessage = function (ev) {
+            if (candidateFailed || !active || manualStop) return;
+            var txt = typeof ev.data === 'string' ? ev.data : '';
+            if (!txt) return;
+            var data;
+            try { data = JSON.parse(txt); } catch (e) { return; }
+            var evType = String(data.type || '');
+            if (evType === 'proxy.connected') {
+              if (qwenSetupTimer) clearTimeout(qwenSetupTimer);
+              qwenSetupTimer = setTimeout(function () {
+                qwenSetupTimer = null;
+                if (!qwenSessionSent) sendQwenSessionUpdate();
+              }, 1200);
+              return;
+            }
+            if (evType === 'proxy.error' || evType === 'error') {
+              var msg = String(data.message || (data.error && data.error.message) || 'Qwen Live 連線錯誤');
+              if (/Unsupported value 'input_audio_buffer\.append'/i.test(msg)) {
+                qwenAudioAppendType = 'session.input_audio.append';
+                return;
+              }
+              if (/Unsupported value 'session\.input_audio\.append'/i.test(msg)) {
+                qwenAudioAppendType = 'input_audio_buffer.append';
+                return;
+              }
+              if (!setupDone && !qwenMinimalRetried && /InvalidParameter|request parameter is invalid/i.test(msg)) {
+                qwenMinimalRetried = true;
+                try {
+                  sock.send(JSON.stringify({
+                    type: 'session.update',
+                    event_id: 'setup_min_' + Date.now(),
+                    session: {
+                      modalities: ['text', 'audio'],
+                      voice: resolveQwenVoice(settings.qwenVoice, opts.gender, opts.session && opts.session.config ? opts.session.config.clientName : ''),
+                      instructions: buildLiveSystemPrompt(opts.session, opts.uiLang)
+                    }
+                  }));
+                } catch (e) { /* ignore */ }
+                return;
+              }
+              if (opts.onError) opts.onError('Qwen Audio 4 Live 錯誤：' + msg.slice(0, 140));
+              return;
+            }
+            if (evType === 'session.created') {
+              if (qwenSetupTimer) {
+                clearTimeout(qwenSetupTimer);
+                qwenSetupTimer = null;
+              }
+              if (!qwenSessionSent) sendQwenSessionUpdate();
+              return;
+            }
+            if (evType === 'session.updated') {
+              if (!setupDone) {
+                setupDone = true;
+                emitState('listening', currentModel);
+                if (mediaStream) startMicStreaming(mediaStream);
+              }
+              return;
+            }
+            if (evType === 'input_audio_buffer.speech_started' || evType === 'session.input_audio.speech_started' || evType === 'session.interrupted') {
+              flushPlayback();
+              finalizePendingClient();
+              emitState('listening');
+              return;
+            }
+            if (evType === 'session.output_audio.delta' || evType === 'response.audio.delta' || evType === 'response.output_audio.delta') {
+              var b64Audio = data.delta || data.audio || '';
+              if (b64Audio) schedulePcmChunk(b64Audio, 24000);
+              return;
+            }
+            if (evType === 'session.input_transcript.delta') {
+              var inDelta = sanitizeLiveTranscript(data.delta || data.text || '');
+              if (inDelta) {
+                curUserText = sanitizeLiveTranscript(curUserText + inDelta);
+                if (opts.onUserTranscript) opts.onUserTranscript(curUserText, false);
+              }
+              return;
+            }
+            if (evType === 'conversation.item.input_audio_transcription.completed' || evType === 'session.input_transcript.completed') {
+              var fullIn = sanitizeLiveTranscript(data.transcript || data.text || '');
+              if (fullIn) {
+                curUserText = fullIn;
+                finalizePendingUser();
+              }
+              return;
+            }
+            if (
+              evType === 'session.output_transcript.delta' ||
+              evType === 'response.audio_transcript.delta' ||
+              evType === 'response.output_audio_transcript.delta' ||
+              evType === 'response.text.delta'
+            ) {
+              var outDelta = sanitizeLiveTranscript(data.delta || data.text || '');
+              if (outDelta) {
+                finalizePendingUser();
+                curClientText = sanitizeLiveTranscript(curClientText + outDelta);
+                if (opts.onClientTranscript) opts.onClientTranscript(curClientText, false);
+              }
+              return;
+            }
+            if (evType === 'session.output_transcript.done' || evType === 'response.done' || evType === 'session.output_audio.done' || evType === 'session.response.done') {
               finalizePendingUser();
+              finalizePendingClient();
+              if (scheduledSources.length === 0) emitState('listening');
             }
-            return;
-          }
-          if (
-            evType === 'session.output_transcript.delta' ||
-            evType === 'response.audio_transcript.delta' ||
-            evType === 'response.output_audio_transcript.delta' ||
-            evType === 'response.text.delta'
-          ) {
-            var outDelta = sanitizeLiveTranscript(data.delta || data.text || '');
-            if (outDelta) {
-              finalizePendingUser();
-              curClientText = sanitizeLiveTranscript(curClientText + outDelta);
-              if (opts.onClientTranscript) opts.onClientTranscript(curClientText, false);
+          };
+
+          sock.onerror = function () {
+            if (candidateFailed || !active || manualStop) return;
+            if (!candidateOpened) {
+              advanceCandidate();
+              return;
             }
-            return;
-          }
-          if (evType === 'session.output_transcript.done' || evType === 'response.done' || evType === 'session.output_audio.done' || evType === 'session.response.done') {
+            if (opts.onError) opts.onError('Qwen Audio 4 Live WebSocket 連線失敗，請檢查 API Key、區域端點或本地中繼。');
+          };
+
+          sock.onclose = function (ev) {
+            if (candidateFailed) return;
+            if (!candidateOpened && !manualStop) {
+              advanceCandidate();
+              return;
+            }
+            var wasManual = manualStop;
             finalizePendingUser();
             finalizePendingClient();
-            if (scheduledSources.length === 0) emitState('listening');
-          }
-        };
-        ws.onerror = function () {
-          if (!active || manualStop) return;
-          if (opts.onError) opts.onError('Qwen Audio 4 Live WebSocket 連線失敗，請檢查 API Key、區域端點或本地中繼。');
-        };
-        ws.onclose = function (ev) {
-          var wasManual = manualStop;
-          finalizePendingUser();
-          finalizePendingClient();
-          teardownAll();
-          if (!wasManual) {
-            emitState('disconnected', currentModel);
-            if (opts.onError) opts.onError('Qwen Live 通話已中斷（' + ((ev && ev.code) || 0) + '）');
-          }
-          if (opts.onClose) opts.onClose((ev && ev.code) || 0, (ev && ev.reason) || '');
-        };
+            teardownAll();
+            if (!wasManual) {
+              emitState('disconnected', currentModel);
+              if (opts.onError) opts.onError('Qwen Live 通話已中斷（' + ((ev && ev.code) || 0) + '）');
+            }
+            if (opts.onClose) opts.onClose((ev && ev.code) || 0, (ev && ev.reason) || '');
+          };
+        }
+
+        tryRelayCandidate(0);
       });
     }
 
@@ -1264,6 +1349,7 @@
     resolveQwenVoice: resolveQwenVoice,
     buildQwenLiveWsUrl: buildQwenLiveWsUrl,
     getQwenAudioAppendType: getQwenAudioAppendType,
+    getQwenRelayCandidates: getQwenRelayCandidates,
     buildQwenSessionUpdatePayload: buildQwenSessionUpdatePayload,
     downsampleTo16kPcm16: downsampleTo16kPcm16,
     int16ToBase64: int16ToBase64,

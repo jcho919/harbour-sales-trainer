@@ -906,6 +906,25 @@ for (var v29i = 0; v29i < v29Simp.length; v29i++) {
 }
 assert(v29Leaks.length === 0, 'v29 Qwen endpoint & label strings convert cleanly to Simplified (leaked: ' + v29Leaks.join('') + ')');
 
+// 29. v32 Qwen relay candidate probing & HTTPS error i18n check
+assert(typeof NS.LiveEngine.getQwenRelayCandidates === 'function', 'LiveEngine exposes getQwenRelayCandidates');
+var rcCustom = NS.LiveEngine.getQwenRelayCandidates({ qwenWsProxyUrl: ' wss://relay.example.com/qwen ' }, { qwenProxyReady: true, qwenProxyPort: 8766 });
+assert(rcCustom.length === 1 && rcCustom[0] === 'wss://relay.example.com/qwen', 'getQwenRelayCandidates returns custom proxy only');
+var rcFallback = NS.LiveEngine.getQwenRelayCandidates({ qwenWsProxyUrl: '' }, { qwenProxyReady: false, qwenProxyPort: 0 });
+assert(rcFallback.length === 2 && rcFallback[0] === 'ws://127.0.0.1:8766/qwen-live' && rcFallback[1] === 'ws://127.0.0.1:8767/qwen-live', 'getQwenRelayCandidates falls back to 8766/8767 loopback');
+var rcDedup = NS.LiveEngine.getQwenRelayCandidates({}, { qwenProxyReady: true, qwenProxyPort: 8766 });
+assert(rcDedup.length === 2 && rcDedup[0] === 'ws://127.0.0.1:8766/qwen-live' && rcDedup[1] === 'ws://127.0.0.1:8767/qwen-live', 'getQwenRelayCandidates deduplicates active port first');
+var rcCustomPort = NS.LiveEngine.getQwenRelayCandidates({}, { qwenProxyReady: true, qwenProxyPort: 9000 });
+assert(rcCustomPort.length === 3 && rcCustomPort[0] === 'ws://127.0.0.1:9000/qwen-live', 'getQwenRelayCandidates puts detected port first');
+var v32Copy = '未能連上本機 Qwen 中繼（目前在線上 HTTPS 頁面）。若在本機電腦使用，請確認已啟動「啟動練習.command」或改開 http://localhost:8765/index.html；若在手機或異地使用，請於 AI 設定填入 wss:// 自訂中繼網址（或改用 Gemini 即時通話）。';
+var v32Simp = NS.I18n.toSimp(v32Copy);
+var v32Leaks = [];
+for (var v32i = 0; v32i < v32Simp.length; v32i++) {
+  var v32c = v32Simp.charAt(v32i);
+  if (forbiddenTC.indexOf(v32c) !== -1 && v32Leaks.indexOf(v32c) === -1) v32Leaks.push(v32c);
+}
+assert(v32Leaks.length === 0, 'v32 HTTPS Qwen relay error string converts cleanly to Simplified (leaked: ' + v32Leaks.join('') + ')');
+
 print('\n=== SUMMARY ===');
 print('PASSED: ' + passed + ' | FAILED: ' + failed);
 if (failed > 0) {
