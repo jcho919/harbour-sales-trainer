@@ -554,14 +554,7 @@
     });
   }
 
-  function extractPdfClientSide(file, lang) {
-    var AE = getNS().AIEngine;
-    var settings = AE && AE.getSettings ? AE.getSettings() : null;
-    if (AE && AE.isAIActive && AE.isAIActive() && settings && settings.provider === 'gemini' && AE.extractTextFromPdf) {
-      return AE.extractTextFromPdf(file, lang).then(function (txt) {
-        return { ok: true, kind: 'pdf', pages: 0, extractedPages: 0, text: txt, truncated: false, scanned: !txt, engine: 'gemini-pdf' };
-      });
-    }
+  function extractPdfWithPdfJs(file) {
     return loadPdfJs().then(function (pdfjs) {
       return file.arrayBuffer().then(function (buf) {
         return pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
@@ -608,6 +601,31 @@
           engine: 'browser-pdfjs'
         };
       });
+    });
+  }
+
+  function extractPdfClientSide(file, lang) {
+    var AE = getNS().AIEngine;
+    var settings = AE && AE.getSettings ? AE.getSettings() : null;
+    var hasGemini = Boolean(AE && AE.isAIActive && AE.isAIActive() && settings && settings.provider === 'gemini' && AE.extractTextFromPdf);
+    // Always run pdf.js FIRST (no API key needed, avoids unnecessary Gemini 400 errors)
+    return extractPdfWithPdfJs(file).then(function (res) {
+      if (res.scanned && hasGemini) {
+        return AE.extractTextFromPdf(file, lang).then(function (txt) {
+          return Object.assign({}, res, { text: txt, scanned: !txt, engine: 'gemini-pdf' });
+        }).catch(function () {
+          // Return scanned result cleanly so UI guides user without showing raw Gemini error
+          return res;
+        });
+      }
+      return res;
+    }).catch(function (pdfErr) {
+      if (hasGemini) {
+        return AE.extractTextFromPdf(file, lang).then(function (txt) {
+          return { ok: true, kind: 'pdf', pages: 0, extractedPages: 0, text: txt, truncated: false, scanned: !txt, engine: 'gemini-pdf' };
+        });
+      }
+      throw pdfErr;
     });
   }
 

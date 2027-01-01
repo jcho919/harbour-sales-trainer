@@ -24,17 +24,18 @@ warnings.filterwarnings('ignore', category=RuntimeWarning)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CASES_FILE = os.path.join(BASE_DIR, 'data', 'shared_cases.json')
-APP_VERSION = '36'
+APP_VERSION = '37'
 _cases_lock = threading.Lock()
 ALLOWED_STT_EXTS = {'.mp3', '.m4a', '.wav', '.webm', '.ogg', '.mp4', '.aac', '.flac'}
 
-# Detect PyMuPDF (fitz) for local PDF text extraction
+# Detect PyMuPDF (fitz) for local PDF text extraction & macOS Swift Vision OCR
 PDF_EXTRACT_AVAILABLE = False
 try:
     import fitz  # noqa: F401
     PDF_EXTRACT_AVAILABLE = True
 except Exception:
     PDF_EXTRACT_AVAILABLE = False
+MAC_VISION_OCR_AVAILABLE = shutil.which('swift') is not None
 
 # Optional local WebSocket Auth Relay for Alibaba Cloud Qwen Audio 4 Live
 _qwen_proxy_ready = False
@@ -309,6 +310,88 @@ def _extract_pdf_bytes(doc_bytes, max_pages=60, max_chars=12000):
         doc.close()
 
 
+def _ocr_pdf_bytes_macos(doc_bytes, max_pages=15, max_chars=12000):
+    swift_code = r'''
+import Foundation
+import Vision
+import AppKit
+
+let args = Array(CommandLine.arguments.dropFirst())
+var output: [[String: String]] = []
+for path in args {
+    guard let img = NSImage(contentsOfFile: path),
+          let cgImg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        output.append(["path": path, "text": ""])
+        continue
+    }
+    let req = VNRecognizeTextRequest()
+    req.recognitionLevel = .accurate
+    req.usesLanguageCorrection = true
+    req.recognitionLanguages = ["zh-Hant", "zh-Hans", "en-US"]
+    let handler = VNImageRequestHandler(cgImage: cgImg, options: [:])
+    var lines: [String] = []
+    do {
+        try handler.perform([req])
+        for obs in (req.results ?? []) {
+            if let top = obs.topCandidates(1).first {
+                let s = top.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !s.isEmpty { lines.append(s) }
+            }
+        }
+    } catch {}
+    output.append(["path": path, "text": lines.joined(separator: "\n")])
+}
+if let data = try? JSONSerialization.data(withJSONObject: output, options: []),
+   let str = String(data: data, encoding: .utf8) {
+    print(str)
+}
+'''
+    doc = fitz.open(stream=doc_bytes, filetype='pdf')
+    try:
+        total_pages = len(doc)
+        limit = min(total_pages, max_pages)
+        truncated = total_pages > max_pages
+        with tempfile.TemporaryDirectory() as tmpdir:
+            img_paths = []
+            for idx in range(limit):
+                pix = doc[idx].get_pixmap(dpi=160)
+                p = os.path.join(tmpdir, 'page_%03d.png' % (idx + 1))
+                pix.save(p)
+                img_paths.append(p)
+            script_path = os.path.join(tmpdir, 'ocr.swift')
+            with open(script_path, 'w', encoding='utf-8') as sf:
+                sf.write(swift_code)
+            proc = subprocess.run(
+                ['swift', script_path] + img_paths,
+                capture_output=True,
+                text=True,
+                timeout=90,
+            )
+            if proc.returncode != 0 or not proc.stdout.strip():
+                return '', total_pages, 0, truncated
+            items = json.loads(proc.stdout.strip())
+            parts = []
+            total_len = 0
+            ocr_pages = 0
+            for idx, item in enumerate(items):
+                page_txt = str(item.get('text') or '').strip()
+                if not page_txt:
+                    continue
+                ocr_pages += 1
+                block = ('[第 %d 頁]\n' % (idx + 1)) + page_txt if total_pages > 1 else page_txt
+                if total_len + len(block) > max_chars:
+                    remain = max_chars - total_len
+                    if remain > 60:
+                        parts.append(block[:remain])
+                    truncated = True
+                    break
+                parts.append(block)
+                total_len += len(block) + 2
+            return '\n\n'.join(parts).strip(), total_pages, ocr_pages, truncated
+    finally:
+        doc.close()
+
+
 def _extract_xml_paragraphs(xml_bytes):
     root = ET.fromstring(xml_bytes)
     lines = []
@@ -411,6 +494,7 @@ class TrainerHandler(SimpleHTTPRequestHandler):
                 'neuralTts': EDGE_TTS_AVAILABLE,
                 'docExtract': True,
                 'pdfExtract': PDF_EXTRACT_AVAILABLE,
+                'pdfOcr': MAC_VISION_OCR_AVAILABLE,
                 'pptxExtract': True,
                 'qwenProxyReady': _qwen_proxy_ready,
                 'qwenProxyPort': _qwen_proxy_port,
@@ -485,7 +569,19 @@ class TrainerHandler(SimpleHTTPRequestHandler):
                     self._send_json(503, {'ok': False, 'error': '本機未安裝 PyMuPDF，請於設定填入 Gemini API Key 或安裝 pymupdf'})
                     return
                 text, total_pages, extracted_pages, truncated = _extract_pdf_bytes(doc_bytes)
-                print('[Doc] pdf pages=%d extracted=%d chars=%d truncated=%s' % (total_pages, extracted_pages, len(text), truncated), flush=True)
+                engine = 'local-pymupdf'
+                if not text.strip() and MAC_VISION_OCR_AVAILABLE:
+                    try:
+                        ocr_text, ocr_total, ocr_pages, ocr_trunc = _ocr_pdf_bytes_macos(doc_bytes)
+                        if ocr_text.strip():
+                            text = ocr_text
+                            total_pages = ocr_total
+                            extracted_pages = ocr_pages
+                            truncated = ocr_trunc
+                            engine = 'local-apple-vision-ocr'
+                    except Exception as ocr_exc:
+                        print('[Doc] macOS Vision OCR fallback failed: %s' % ocr_exc, flush=True)
+                print('[Doc] pdf engine=%s pages=%d extracted=%d chars=%d truncated=%s' % (engine, total_pages, extracted_pages, len(text), truncated), flush=True)
                 self._send_json(200, {
                     'ok': True,
                     'kind': 'pdf',
@@ -494,7 +590,7 @@ class TrainerHandler(SimpleHTTPRequestHandler):
                     'text': text,
                     'truncated': truncated,
                     'scanned': (not text.strip()),
-                    'engine': 'local-pymupdf',
+                    'engine': engine,
                 })
                 return
             text, total_slides, extracted_slides, truncated = _extract_pptx_bytes(doc_bytes)

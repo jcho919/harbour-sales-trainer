@@ -937,7 +937,13 @@
     }
     var scriptReq = lang === 'zh-CN' ? '請一律輸出簡體中文。' : '請一律輸出繁體中文。';
     var model = settings.model || 'gemini-2.5-flash';
-    var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(settings.apiKey);
+    var parseGeminiErr = function (status, rawText) {
+      try {
+        var j = JSON.parse(rawText);
+        if (j && j.error && j.error.message) return String(j.error.message).slice(0, 160);
+      } catch (e) { /* ignore */ }
+      return String(rawText || '').replace(/\s+/g, ' ').slice(0, 160);
+    };
     return blobToBase64(file).then(function (b64) {
       var body = {
         contents: [{
@@ -952,15 +958,24 @@
           maxOutputTokens: 4096
         }
       };
-      return fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+      var callModel = function (mName) {
+        var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(mName) + ':generateContent?key=' + encodeURIComponent(settings.apiKey);
+        return fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+      };
+      return callModel(model).then(function (res) {
+        if ((res.status === 400 || res.status === 404) && model !== 'gemini-2.5-flash') {
+          return callModel('gemini-2.5-flash');
+        }
+        return res;
       });
     }).then(function (res) {
       if (!res.ok) {
         return res.text().then(function (t) {
-          throw new Error('Gemini PDF 解析失敗 (' + res.status + '): ' + t.slice(0, 140));
+          throw new Error('Gemini PDF 解析失敗 (' + res.status + '): ' + parseGeminiErr(res.status, t));
         });
       }
       return res.json();

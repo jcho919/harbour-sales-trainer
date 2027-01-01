@@ -15,7 +15,7 @@
   var AuthGate = NS.AuthGate;
 
   var HISTORY_KEY = 'hf_trainer_history';
-  var APP_VERSION = '36';
+  var APP_VERSION = '37';
 
   var initConfig = JSON.parse(JSON.stringify(Presets.QUICK_PRESETS[0].config));
   if (Avatars && !initConfig.avatarId) {
@@ -1871,9 +1871,9 @@
       })
       .catch(function (err) {
         state.caseDocExtracting = false;
-        var errMsg = T('檔案解析失敗：') + String((err && err.message) || err).slice(0, 68);
-        state.caseDocStatus = '⚠ ' + errMsg;
-        showToast(errMsg);
+        var detail = String((err && err.message) || err);
+        state.caseDocStatus = '⚠ ' + T('檔案解析失敗：') + detail.slice(0, 160);
+        showToast(T('檔案解析失敗：') + detail.slice(0, 90));
         renderCasesView();
       });
   }
