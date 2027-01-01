@@ -2169,6 +2169,7 @@ button {
   font-size: 13px;
   font-weight: 600;
   box-shadow: var(--hf-shadow-lg);
+  pointer-events: none;
 }
 
 .empty-state {

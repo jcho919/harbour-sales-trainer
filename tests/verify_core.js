@@ -831,11 +831,13 @@ assert(NS.AIEngine.getQwenBaseUrl('intl').indexOf('dashscope-intl.aliyuncs.com')
 assert(NS.AIEngine.getQwenBaseUrl('cn').indexOf('dashscope.aliyuncs.com') !== -1, 'Qwen cn base URL uses dashscope');
 assert(NS.LiveEngine.QWEN_LIVE_MODELS[0] === 'qwen-audio-4-live', 'Default Qwen live model is qwen-audio-4-live');
 assert(NS.LiveEngine.resolveQwenVoice('auto', 'f', '陳總') === 'zhixia', 'resolveQwenVoice maps female gender to zhixia');
-assert(NS.LiveEngine.resolveQwenVoice('auto', 'm', '林小姐') === 'nanchuan', 'resolveQwenVoice maps male gender to nanchuan');
-assert(NS.LiveEngine.resolveQwenVoice('Ethan', 'm', '陳總') === 'nanchuan', 'resolveQwenVoice migrates legacy Ethan to nanchuan');
+assert(NS.LiveEngine.resolveQwenVoice('auto', 'm', '林小姐') === 'wulong', 'resolveQwenVoice maps male gender to wulong');
+assert(NS.LiveEngine.resolveQwenVoice('Ethan', 'm', '陳總') === 'wulong', 'resolveQwenVoice migrates legacy Ethan to wulong');
 assert(NS.LiveEngine.resolveQwenVoice('Cherry', 'f', '林小姐') === 'xiaoman', 'resolveQwenVoice migrates legacy Cherry to xiaoman');
+assert(NS.LiveEngine.resolveQwenVoice('yunshu', 'm', '周先生') === 'wulong', 'resolveQwenVoice recovers mislabeled yunshu for male avatar');
+assert(NS.LiveEngine.resolveQwenVoice('yunshu', 'f', '林小姐') === 'yunshu', 'resolveQwenVoice keeps explicit yunshu for female avatar');
 assert(NS.LiveEngine.resolveQwenVoice('wanfeng', 'm', '陳總') === 'wanfeng', 'resolveQwenVoice respects explicit voice selection');
-assert(Array.isArray(NS.LiveEngine.QWEN_LIVE_VOICES) && NS.LiveEngine.QWEN_LIVE_VOICES.indexOf('nanchuan') !== -1, 'QWEN_LIVE_VOICES lists official voices');
+assert(Array.isArray(NS.LiveEngine.QWEN_LIVE_VOICES) && NS.LiveEngine.QWEN_LIVE_VOICES.indexOf('wulong') !== -1, 'QWEN_LIVE_VOICES lists official voices');
 var qUrlStd = NS.LiveEngine.buildQwenLiveWsUrl({ qwenRegion: 'intl', qwenLiveModel: 'qwen-audio-4-live', qwenWorkspaceId: '' });
 assert(qUrlStd === 'wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-4-live', 'buildQwenLiveWsUrl standard intl URL ok');
 var qUrlWs = NS.LiveEngine.buildQwenLiveWsUrl({ qwenRegion: 'cn', qwenLiveModel: 'qwen-audio-4-live', qwenWorkspaceId: 'ws-abc123' });
@@ -858,7 +860,7 @@ assert(qPayload.session.input_audio_format === undefined && qPayload.session.out
 assert(qPayload.session.voice === 'zhixia' && qPayload.session.modalities.indexOf('audio') !== -1, 'Qwen session.update sets voice and audio modality');
 assert(qPayload.session.instructions.indexOf('林小姐') !== -1, 'Qwen session.update injects system prompt');
 var qPayloadLegacy = NS.LiveEngine.buildQwenSessionUpdatePayload(qSession, { model: 'qwen-audio-4-live', isNativeLive: false, qwenVoice: 'auto', gender: 'm', uiLang: 'zh-TW' });
-assert(qPayloadLegacy.session.model === 'qwen-audio-4-live' && qPayloadLegacy.session.input_audio_format === 'pcm16' && qPayloadLegacy.session.voice === 'nanchuan', 'Qwen legacy /realtime payload keeps pcm16 & model');
+assert(qPayloadLegacy.session.model === 'qwen-audio-4-live' && qPayloadLegacy.session.input_audio_format === 'pcm16' && qPayloadLegacy.session.voice === 'wulong', 'Qwen legacy /realtime payload keeps pcm16 & model');
 
 var v28Copy = [
   '阿里雲 Qwen Audio 4 Live（全雙工即時語音＋對話）',
@@ -955,6 +957,24 @@ for (var v33i = 0; v33i < v33Simp.length; v33i++) {
   if (forbiddenTC.indexOf(v33c) !== -1 && v33Leaks.indexOf(v33c) === -1) v33Leaks.push(v33c);
 }
 assert(v33Leaks.length === 0, 'v33 Qwen voice labels convert cleanly to Simplified (leaked: ' + v33Leaks.join('') + ')');
+
+// 31. v34 live bar feedback & auto voice label i18n check
+var v34Copy = [
+  '自動依形象性別配對（男 wulong / 女 zhixia）',
+  '音色：',
+  '正在依據 54 頁手冊生成深度評分報告，請稍候...',
+  '評分生成中...',
+  '正在重新連線真人通話...',
+  '正在生成評分報告，請稍候...',
+  '本輪尚無對話紀錄，已結束通話並返回待命狀態'
+].join('\n');
+var v34Simp = NS.I18n.toSimp(v34Copy);
+var v34Leaks = [];
+for (var v34i = 0; v34i < v34Simp.length; v34i++) {
+  var v34c = v34Simp.charAt(v34i);
+  if (forbiddenTC.indexOf(v34c) !== -1 && v34Leaks.indexOf(v34c) === -1) v34Leaks.push(v34c);
+}
+assert(v34Leaks.length === 0, 'v34 live bar feedback strings convert cleanly to Simplified (leaked: ' + v34Leaks.join('') + ')');
 
 print('\n=== SUMMARY ===');
 print('PASSED: ' + passed + ' | FAILED: ' + failed);

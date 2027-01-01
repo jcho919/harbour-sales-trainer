@@ -15,7 +15,7 @@
   var AuthGate = NS.AuthGate;
 
   var HISTORY_KEY = 'hf_trainer_history';
-  var APP_VERSION = '33';
+  var APP_VERSION = '34';
 
   var initConfig = JSON.parse(JSON.stringify(Presets.QUICK_PRESETS[0].config));
   if (Avatars && !initConfig.avatarId) {
@@ -1409,6 +1409,10 @@
   }
 
   function finishAndScoreSession() {
+    if (state.isBusy) {
+      showToast('正在生成評分報告，請稍候...');
+      return;
+    }
     clearHandsFreeTimer();
     stopLiveCall(false);
     stopActiveVoice(true);
@@ -1416,7 +1420,11 @@
     if (!session) return;
     var hasUserMessage = (session.messages || []).some(function (m) { return m.role === 'user'; });
     if ((session.evaluations || []).length === 0 && !hasUserMessage) {
-      showToast('請先至少回覆一輪對話再生成評分報告');
+      session.conversationMode = '';
+      session.started = false;
+      state.liveDisconnected = false;
+      renderChatView();
+      showToast('本輪尚無對話紀錄，已結束通話並返回待命狀態');
       return;
     }
 
@@ -1444,6 +1452,12 @@
         state.isBusy = false;
         state.currentReport = report;
         saveReportToHistory(report);
+        switchView('report');
+      }).catch(function () {
+        state.isBusy = false;
+        var fallbackReport = OfflineEngine.generateReport(session);
+        state.currentReport = fallbackReport;
+        saveReportToHistory(fallbackReport);
         switchView('report');
       });
     } else {
@@ -2440,7 +2454,7 @@
     if ($('ai-qwen-workspace')) $('ai-qwen-workspace').value = settings.qwenWorkspaceId || '';
     if ($('ai-qwen-voice')) {
       var qVoice = settings.qwenVoice || 'auto';
-      if (qVoice === 'Ethan') qVoice = 'nanchuan';
+      if (qVoice === 'Ethan') qVoice = 'wulong';
       if (qVoice === 'Cherry') qVoice = 'xiaoman';
       $('ai-qwen-voice').value = qVoice;
     }
@@ -2509,17 +2523,26 @@
       ? (T('你：客戶（') + clientDispName + T('） ｜ AI：港灣業務員'))
       : (T('你：業務員 ｜ AI：客戶（') + clientDispName + T('）'));
     var isDisc = !state.liveSession || state.liveStatus === 'disconnected' || state.liveDisconnected;
-    var stCls = isDisc ? 'connecting' : state.liveStatus === 'connecting' ? 'connecting' : state.liveStatus === 'speaking' ? 'speaking' : '';
-    var title = isDisc
-      ? T('即時通話連線已中斷（本輪仍鎖定真人通話模式，不會變成機器朗讀）')
-      : state.liveStatus === 'connecting'
-        ? T('正在接通零延遲真人語音通話...')
-        : state.liveStatus === 'speaking'
-          ? (isUserClientLive ? T('港灣業務員說話中（隨時開口即可打斷）') : T('客戶說話中（隨時開口即可打斷）'))
-          : state.liveMuted
-            ? T('已靜音・通話保持中')
-            : T('通話中・直接開口講話（可隨時打斷）');
-    var sub = state.liveModel ? state.liveModel.replace(/^models\//, '') : '';
+    var isScoring = Boolean(state.isBusy);
+    var stCls = (isDisc || isScoring) ? 'connecting' : state.liveStatus === 'connecting' ? 'connecting' : state.liveStatus === 'speaking' ? 'speaking' : '';
+    var title = isScoring
+      ? T('⏳ 正在依據 54 頁手冊生成深度評分報告，請稍候...')
+      : isDisc
+        ? T('即時通話連線已中斷（本輪仍鎖定真人通話模式，不會變成機器朗讀）')
+        : state.liveStatus === 'connecting'
+          ? T('正在接通零延遲真人語音通話...')
+          : state.liveStatus === 'speaking'
+            ? (isUserClientLive ? T('港灣業務員說話中（隨時開口即可打斷）') : T('客戶說話中（隨時開口即可打斷）'))
+            : state.liveMuted
+              ? T('已靜音・通話保持中')
+              : T('通話中・直接開口講話（可隨時打斷）');
+    var activeVoice = (state.liveSession && state.liveSession.getVoice) ? state.liveSession.getVoice() : '';
+    var subParts = [];
+    if (state.liveModel) subParts.push(state.liveModel.replace(/^models\//, ''));
+    if (activeVoice) subParts.push(T('音色：') + activeVoice);
+    subParts.push('v' + APP_VERSION);
+    var sub = subParts.join(' · ');
+    var scoreBtnLabel = isScoring ? T('⏳ 評分生成中...') : T('📞 結束本輪並評分');
     bar.className = 'live-call-bar' + (stCls ? ' ' + stCls : '');
 
     // Update in place when structure matches so active clicks are never dropped
@@ -2537,6 +2560,14 @@
       if (muteBtnInPlace) {
         muteBtnInPlace.className = 'live-action-btn' + (state.liveMuted ? ' muted' : '');
         muteBtnInPlace.textContent = state.liveMuted ? T('取消靜音') : T('靜音');
+        muteBtnInPlace.disabled = isScoring;
+      }
+      var reconnInPlace = $('btn-live-reconnect');
+      if (reconnInPlace) reconnInPlace.disabled = isScoring;
+      var scoreInPlace = $('btn-live-hangup-score');
+      if (scoreInPlace) {
+        scoreInPlace.disabled = isScoring;
+        scoreInPlace.textContent = scoreBtnLabel;
       }
       return;
     }
@@ -2560,9 +2591,9 @@
         '<span class="live-call-meter" id="live-call-meter">' + bars + '</span>' +
       '</div>' +
       '<div class="live-call-actions">' +
-        (!isDisc ? '<button type="button" class="live-action-btn' + (state.liveMuted ? ' muted' : '') + '" id="btn-live-mute">' + escapeHtml(state.liveMuted ? T('取消靜音') : T('靜音')) + '</button>' : '') +
-        '<button type="button" class="live-action-btn" id="btn-live-reconnect">' + escapeHtml(T('🔄 重新連線')) + '</button>' +
-        '<button type="button" class="live-action-btn hangup" id="btn-live-hangup-score">' + escapeHtml(T('📞 結束本輪並評分')) + '</button>' +
+        (!isDisc ? '<button type="button" class="live-action-btn' + (state.liveMuted ? ' muted' : '') + '" id="btn-live-mute"' + (isScoring ? ' disabled' : '') + '>' + escapeHtml(state.liveMuted ? T('取消靜音') : T('靜音')) + '</button>' : '') +
+        '<button type="button" class="live-action-btn" id="btn-live-reconnect"' + (isScoring ? ' disabled' : '') + '>' + escapeHtml(T('🔄 重新連線')) + '</button>' +
+        '<button type="button" class="live-action-btn hangup" id="btn-live-hangup-score"' + (isScoring ? ' disabled' : '') + '>' + escapeHtml(scoreBtnLabel) + '</button>' +
       '</div>';
   }
 
@@ -3446,14 +3477,20 @@
         var t = ev.target;
         if (!t || !t.closest) return;
         if (t.closest('#btn-live-mute')) {
-          if (!state.liveSession) return;
+          if (!state.liveSession || state.isBusy) return;
           state.liveMuted = !state.liveMuted;
           state.liveSession.setMuted(state.liveMuted);
           renderLiveCallBar();
         } else if (t.closest('#btn-live-reconnect')) {
+          if (state.isBusy) return;
+          showToast('正在重新連線真人通話...');
           stopLiveCall(false, true);
           startLiveCall();
         } else if (t.closest('#btn-live-hangup-score')) {
+          if (state.isBusy) {
+            showToast('正在生成評分報告，請稍候...');
+            return;
+          }
           stopLiveCall(true);
         }
       });

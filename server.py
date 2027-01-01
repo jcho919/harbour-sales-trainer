@@ -21,7 +21,7 @@ warnings.filterwarnings('ignore', category=RuntimeWarning)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CASES_FILE = os.path.join(BASE_DIR, 'data', 'shared_cases.json')
-APP_VERSION = '33'
+APP_VERSION = '34'
 _cases_lock = threading.Lock()
 ALLOWED_STT_EXTS = {'.mp3', '.m4a', '.wav', '.webm', '.ogg', '.mp4', '.aac', '.flac'}
 
@@ -613,30 +613,49 @@ def _start_qwen_ws_relay(base_port):
             await client_ws.send(json.dumps({'type': 'proxy.connected', 'url': target_url}))
             print('[QwenRelay] Connected upstream host=%s' % (urlparse(target_url).hostname or ''), flush=True)
 
-            async def _pump(src, dst, log_upstream=False):
+            async def _pump(src, dst, direction='in'):
                 skip_types = {
                     'session.output_audio.delta',
                     'response.audio.delta',
                     'response.output_audio.delta',
+                    'session.input_audio.append',
+                    'input_audio_buffer.append',
                 }
                 try:
                     async for msg in src:
-                        if log_upstream and isinstance(msg, str):
+                        if isinstance(msg, str):
                             try:
                                 parsed_msg = json.loads(msg)
                                 ev_type = str(parsed_msg.get('type') or '')
                                 if ev_type not in skip_types:
-                                    safe = {k: v for k, v in parsed_msg.items() if k not in ('audio', 'delta')}
-                                    snippet = json.dumps(safe, ensure_ascii=False)[:320]
-                                    print('[QwenRelay] <- %s: %s' % (ev_type or 'unknown', snippet), flush=True)
+                                    if direction == 'out':
+                                        sess_obj = parsed_msg.get('session') or {}
+                                        if ev_type == 'session.update':
+                                            print('[QwenRelay] -> session.update voice=%s model=%s delegation=%s' % (
+                                                sess_obj.get('voice'), sess_obj.get('model'), sess_obj.get('delegation')
+                                            ), flush=True)
+                                        elif ev_type == 'session.item.create':
+                                            print('[QwenRelay] -> session.item.create role=%s' % (
+                                                (parsed_msg.get('item') or {}).get('role')
+                                            ), flush=True)
+                                    else:
+                                        if ev_type in ('session.created', 'session.updated'):
+                                            sess_obj = parsed_msg.get('session') or {}
+                                            print('[QwenRelay] <- %s voice=%s model=%s turn_detection=%s' % (
+                                                ev_type, sess_obj.get('voice'), sess_obj.get('model'), sess_obj.get('turn_detection')
+                                            ), flush=True)
+                                        else:
+                                            safe = {k: v for k, v in parsed_msg.items() if k not in ('audio', 'delta')}
+                                            snippet = json.dumps(safe, ensure_ascii=False)[:320]
+                                            print('[QwenRelay] <- %s: %s' % (ev_type or 'unknown', snippet), flush=True)
                             except Exception:
                                 pass
                         await dst.send(msg)
                 except Exception:
                     pass
 
-            t1 = asyncio.create_task(_pump(client_ws, upstream, log_upstream=False))
-            t2 = asyncio.create_task(_pump(upstream, client_ws, log_upstream=True))
+            t1 = asyncio.create_task(_pump(client_ws, upstream, direction='out'))
+            t2 = asyncio.create_task(_pump(upstream, client_ws, direction='in'))
             done, pending = await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
             for task in pending:
                 task.cancel()

@@ -23,14 +23,14 @@
 
   function resolveQwenVoice(voicePref, gender, clientName) {
     var pref = String(voicePref || '').trim();
-    if (pref === 'Ethan') return 'nanchuan';
+    if (pref === 'Ethan') return 'wulong';
     if (pref === 'Cherry') return 'xiaoman';
-    if (pref && pref !== 'auto') return pref;
     var g = String(gender || '').trim().toLowerCase();
-    if (g === 'f') return 'zhixia';
-    if (g === 'm') return 'nanchuan';
-    var isFemale = /小姐|太太|太|女士|媽|妈|姐|妹|琳|美|芳|敏|婷|穎|颖|慧/.test(String(clientName || ''));
-    return isFemale ? 'zhixia' : 'nanchuan';
+    var isFemale = g === 'f' || (g !== 'm' && /小姐|太太|太|女士|媽|妈|姐|妹|琳|美|芳|敏|婷|穎|颖|慧/.test(String(clientName || '')));
+    // Auto-recover male avatars if user previously saved the mislabeled female voice "yunshu"
+    if (pref === 'yunshu' && !isFemale) return 'wulong';
+    if (pref && pref !== 'auto') return pref;
+    return isFemale ? 'zhixia' : 'wulong';
   }
 
   function measurePcmEnergy(floatSamples) {
@@ -550,6 +550,7 @@
     var muted = false;
     var modelIdx = 0;
     var currentModel = '';
+    var currentVoice = '';
     var resumptionHandle = '';
     var isResumedConnection = false;
     var reconnectAttempts = 0;
@@ -776,6 +777,7 @@
       }
       active = false;
       setupDone = false;
+      currentVoice = '';
       lastEmittedState = '';
       lastEmittedModel = '';
     }
@@ -1159,6 +1161,7 @@
               uiLang: opts.uiLang,
               useSmartTurn: true
             });
+            currentVoice = (sessPayload && sessPayload.session && sessPayload.session.voice) || '';
             try { ws.send(JSON.stringify(sessPayload)); } catch (e) { /* ignore */ }
           }
 
@@ -1224,13 +1227,15 @@
               }
               if (!setupDone && !qwenMinimalRetried && /InvalidParameter|request parameter is invalid/i.test(msg)) {
                 qwenMinimalRetried = true;
+                var retryVoice = resolveQwenVoice(settings.qwenVoice, opts.gender, opts.session && opts.session.config ? opts.session.config.clientName : '');
+                currentVoice = retryVoice;
                 try {
                   sock.send(JSON.stringify({
                     type: 'session.update',
                     event_id: 'setup_min_' + Date.now(),
                     session: {
                       modalities: ['text', 'audio'],
-                      voice: resolveQwenVoice(settings.qwenVoice, opts.gender, opts.session && opts.session.config ? opts.session.config.clientName : ''),
+                      voice: retryVoice,
                       instructions: buildLiveSystemPrompt(opts.session, opts.uiLang)
                     }
                   }));
@@ -1249,6 +1254,9 @@
               return;
             }
             if (evType === 'session.updated') {
+              if (data.session && data.session.voice) {
+                currentVoice = String(data.session.voice);
+              }
               if (!setupDone) {
                 setupDone = true;
                 emitState('listening', currentModel);
@@ -1274,7 +1282,7 @@
               return;
             }
             if (evType === 'session.input_transcript.delta') {
-              var inDelta = sanitizeLiveTranscript(data.delta || data.text || '');
+              var inDelta = sanitizeLiveTranscript(data.delta || data.transcript || data.text || '');
               if (inDelta) {
                 if (data.start_ms !== undefined && lastQwenInStartMs !== -1 && data.start_ms !== lastQwenInStartMs) {
                   finalizePendingUser();
@@ -1374,6 +1382,7 @@
         isResumedConnection = false;
         reconnectAttempts = 0;
         minimalSetup = false;
+        currentVoice = '';
         lastEmittedState = '';
         lastEmittedModel = '';
         audibleUntilCtxTime = 0;
@@ -1429,6 +1438,9 @@
       },
       getModel: function () {
         return currentModel;
+      },
+      getVoice: function () {
+        return currentVoice;
       }
     };
   }

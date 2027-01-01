@@ -573,7 +573,17 @@
     var userMsg = '客戶檔案：' + session.config.clientName + '（' + session.attitude.label + ' / ' + session.interest.label + ' / ' + session.background.label + '）\n' +
       '最終信任度：' + session.trust + '/100\n\n【完整對話紀錄】\n' + transcriptLines.join('\n');
 
-    return callLLM(settings, systemPrompt, [{ role: 'user', content: userMsg }], true).then(function (raw) {
+    var reportTimeoutId = null;
+    var reportTimeoutPromise = new Promise(function (_, reject) {
+      reportTimeoutId = setTimeout(function () {
+        reject(new Error('AI 評分回應逾時'));
+      }, 22000);
+    });
+    return Promise.race([
+      callLLM(settings, systemPrompt, [{ role: 'user', content: userMsg }], true),
+      reportTimeoutPromise
+    ]).then(function (raw) {
+      if (reportTimeoutId) { clearTimeout(reportTimeoutId); reportTimeoutId = null; }
       var parsed = extractJsonBlock(raw);
       if (typeof parsed.totalScore !== 'number' || !Array.isArray(parsed.dimensions) || parsed.dimensions.length < 5) {
         throw new Error('AI 評分 JSON 格式不完整');
