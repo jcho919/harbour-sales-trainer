@@ -15,7 +15,7 @@
   var AuthGate = NS.AuthGate;
 
   var HISTORY_KEY = 'hf_trainer_history';
-  var APP_VERSION = '35';
+  var APP_VERSION = '36';
 
   var initConfig = JSON.parse(JSON.stringify(Presets.QUICK_PRESETS[0].config));
   if (Avatars && !initConfig.avatarId) {
@@ -63,6 +63,7 @@
     caseVoiceSeconds: 0,
     caseTranscribing: false,
     caseDocExtracting: false,
+    caseDocStatus: '',
     caseStructuring: false,
     caseDraft: {
       title: '',
@@ -1832,6 +1833,51 @@
     });
   }
 
+  function handleCaseDocFileUpload(file) {
+    if (!file || !CaseLibrary || !CaseLibrary.extractDocumentFile) return;
+    syncCaseDraftFromDOM();
+    state.caseInputMode = 'doc_file';
+    state.caseDraft.sourceType = 'doc_file';
+    state.caseDocExtracting = true;
+    state.caseDocStatus = '';
+    renderCasesView();
+    CaseLibrary.extractDocumentFile(file, I18n.getLang())
+      .then(function (res) {
+        state.caseDocExtracting = false;
+        var txt = String((res && res.text) || '').trim();
+        if (!txt) {
+          var emptyMsg = (res && res.scanned)
+            ? T('此 PDF 為純圖片掃描檔，請於右上角填入 Gemini API Key（支援 PDF 識別）或直接貼上文字')
+            : T('未從檔案擷取到文字內容，請確認檔案內含可選取文字');
+          state.caseDocStatus = '⚠ ' + emptyMsg;
+          showToast(emptyMsg);
+        } else {
+          var prev = String(state.caseDraft.content || '').trim();
+          state.caseDraft.content = prev ? (prev + '\n\n' + txt) : txt;
+          if (!state.caseDraft.title) {
+            state.caseDraft.title = String(file.name || '').replace(/\.(pdf|pptx)$/i, '').slice(0, 48);
+          }
+          var unitLabel = res.kind === 'pptx' ? T(' 張投影片') : T(' 頁');
+          var truncNote = res.truncated ? T('（內容較長已擷取前段）') : '';
+          var pageInfo = res.pages > 0 ? ('・' + res.pages + unitLabel) : '';
+          state.caseDocStatus = T('✓ 已解析「') + String(file.name || '') + T('」') + pageInfo + truncNote + T(' — 請確認下方內容後按「儲存至共享案例庫」');
+          showToast(T('✓ 檔案文字擷取完成') + pageInfo + truncNote);
+        }
+        renderCasesView();
+        var titleEl = $('case-title');
+        if (titleEl && txt && titleEl.scrollIntoView) {
+          titleEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      })
+      .catch(function (err) {
+        state.caseDocExtracting = false;
+        var errMsg = T('檔案解析失敗：') + String((err && err.message) || err).slice(0, 68);
+        state.caseDocStatus = '⚠ ' + errMsg;
+        showToast(errMsg);
+        renderCasesView();
+      });
+  }
+
   function renderCasesView() {
     var root = $('view-cases');
     if (!root || !CaseLibrary) return;
@@ -1892,13 +1938,20 @@
           '<span class="persona-sub">' + escapeHtml(T('支援 MP3 / M4A / WAV / WebM / OGG（最大 50MB），自動使用本地 Whisper 或 AI 轉文字')) + '</span>' +
         '</div>';
     } else if (mode === 'doc_file') {
+      var docStatusHtml = state.caseDocStatus
+        ? '<div class="persona-sub" style="margin-top:8px; padding:8px 10px; border-radius:8px; background:' + (state.caseDocStatus.indexOf('⚠') === 0 ? 'var(--hf-danger-soft)' : 'var(--hf-emerald-soft)') + '; color:' + (state.caseDocStatus.indexOf('⚠') === 0 ? 'var(--hf-danger)' : 'var(--hf-emerald)') + '; font-weight:600;">' + escapeHtml(state.caseDocStatus) + '</div>'
+        : '';
       voiceHtml =
-        '<div class="case-upload-zone">' +
-          '<div class="case-voice-toolbar">' +
-            '<input type="file" id="case-doc-file" class="case-upload-input" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"' + (state.caseDocExtracting ? ' disabled' : '') + ' />' +
-            (state.caseDocExtracting ? '<span class="chip gold">' + escapeHtml(T('⏳ 正在解析檔案內容...')) + '</span>' : '') +
+        '<div class="case-upload-zone" id="case-doc-dropzone" style="border:2px dashed rgba(139,29,36,0.28); border-radius:12px; padding:14px; background:#FDFBF7; transition:background 0.15s, border-color 0.15s;">' +
+          '<div class="case-voice-toolbar" style="flex-wrap:wrap; gap:10px;">' +
+            '<label class="btn btn-sm btn-primary" style="cursor:pointer; margin:0;' + (state.caseDocExtracting ? ' opacity:0.6; pointer-events:none;' : '') + '">' +
+              escapeHtml(state.caseDocExtracting ? T('⏳ 正在解析檔案內容...') : T('📂 選擇 PDF / PPTX 檔案')) +
+              '<input type="file" id="case-doc-file" class="case-upload-input" style="display:none;" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"' + (state.caseDocExtracting ? ' disabled' : '') + ' />' +
+            '</label>' +
+            (state.caseDocExtracting ? '<span class="chip gold">' + escapeHtml(T('⏳ 正在解析檔案內容...')) + '</span>' : '<span class="persona-sub">' + escapeHtml(T('亦可直接將 PDF / PPTX 拖曳到此處')) + '</span>') +
           '</div>' +
-          '<span class="persona-sub">' + escapeHtml(T('支援 PDF 與 PowerPoint (.pptx) 簡報檔（最大 50MB），自動擷取頁數與投影片重點文字，擷取後可點「AI 一鍵整理」自動分類')) + '</span>' +
+          '<span class="persona-sub" style="display:block; margin-top:6px;">' + escapeHtml(T('支援 PDF 與 PowerPoint (.pptx) 簡報檔（最大 50MB），自動擷取頁數與投影片重點文字，擷取後可點「AI 一鍵整理」自動分類')) + '</span>' +
+          docStatusHtml +
         '</div>';
     }
 
@@ -1946,8 +1999,8 @@
         '<div class="cases-hero-actions">' +
           '<span class="chip ' + (synced ? 'emerald' : 'amber') + '">' + escapeHtml(synced ? T('✓ 已連線共享案例檔（data/shared_cases.json）') : T('本機瀏覽器儲存（啟動伺服器可同步共享）')) + '</span>' +
           '<label class="btn btn-sm btn-secondary" style="cursor:pointer;">' +
-            escapeHtml(T('📥 匯入共享 JSON')) +
-            '<input type="file" id="case-import-json" accept="application/json,.json" style="display:none;" />' +
+            escapeHtml(T('📥 匯入 PDF / PPTX / JSON')) +
+            '<input type="file" id="case-import-json" accept=".pdf,.pptx,.json,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/json" style="display:none;" />' +
           '</label>' +
           '<button type="button" class="btn btn-sm btn-secondary" id="btn-export-cases">' + escapeHtml(T('📤 匯出共享 JSON')) + '</button>' +
         '</div>' +
@@ -2075,40 +2128,30 @@
     }
 
     var docFileInput = $('case-doc-file');
-    if (docFileInput && CaseLibrary && CaseLibrary.extractDocumentFile) {
+    if (docFileInput) {
       docFileInput.addEventListener('change', function () {
         var file = this.files && this.files[0];
-        if (!file) return;
-        syncCaseDraftFromDOM();
-        state.caseDraft.sourceType = 'doc_file';
-        state.caseDocExtracting = true;
-        renderCasesView();
-        CaseLibrary.extractDocumentFile(file, I18n.getLang())
-          .then(function (res) {
-            state.caseDocExtracting = false;
-            var txt = String((res && res.text) || '').trim();
-            if (!txt) {
-              showToast(res && res.scanned
-                ? '此 PDF 為純圖片掃描檔，請於右上角填入 Gemini API Key（支援 PDF 識別）或直接貼上文字'
-                : '未從檔案擷取到文字內容，請確認檔案內含可選取文字');
-            } else {
-              var prev = String(state.caseDraft.content || '').trim();
-              state.caseDraft.content = prev ? (prev + '\n\n' + txt) : txt;
-              if (!state.caseDraft.title) {
-                state.caseDraft.title = String(file.name || '').replace(/\.(pdf|pptx)$/i, '').slice(0, 48);
-              }
-              var unitLabel = res.kind === 'pptx' ? T(' 張投影片') : T(' 頁');
-              var truncNote = res.truncated ? T('（內容較長已擷取前段）') : '';
-              var pageInfo = res.pages > 0 ? ('・' + res.pages + unitLabel) : '';
-              showToast(T('✓ 檔案文字擷取完成') + pageInfo + truncNote);
-            }
-            renderCasesView();
-          })
-          .catch(function (err) {
-            state.caseDocExtracting = false;
-            showToast(T('檔案解析失敗：') + String((err && err.message) || err).slice(0, 68));
-            renderCasesView();
-          });
+        this.value = '';
+        if (file) handleCaseDocFileUpload(file);
+      });
+    }
+    var docDropzone = $('case-doc-dropzone');
+    if (docDropzone) {
+      docDropzone.addEventListener('dragover', function (ev) {
+        ev.preventDefault();
+        docDropzone.style.borderColor = 'var(--hf-crimson)';
+        docDropzone.style.background = '#FAF2EC';
+      });
+      docDropzone.addEventListener('dragleave', function () {
+        docDropzone.style.borderColor = 'rgba(139,29,36,0.28)';
+        docDropzone.style.background = '#FDFBF7';
+      });
+      docDropzone.addEventListener('drop', function (ev) {
+        ev.preventDefault();
+        docDropzone.style.borderColor = 'rgba(139,29,36,0.28)';
+        docDropzone.style.background = '#FDFBF7';
+        var file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+        if (file) handleCaseDocFileUpload(file);
       });
     }
 
@@ -2162,6 +2205,7 @@
         var isUpdate = Boolean(state.editingCaseId);
         CaseLibrary.saveCase(payload).then(function (res) {
           state.editingCaseId = '';
+          state.caseDocStatus = '';
           state.caseDraft = emptyCaseDraft();
           showToast(isUpdate
             ? '已更新共享案例！'
@@ -2175,6 +2219,7 @@
     if (cancelEditBtn) {
       cancelEditBtn.addEventListener('click', function () {
         state.editingCaseId = '';
+        state.caseDocStatus = '';
         state.caseDraft = emptyCaseDraft();
         renderCasesView();
       });
@@ -2184,7 +2229,18 @@
     if (importInput) {
       importInput.addEventListener('change', function () {
         var file = this.files && this.files[0];
+        this.value = '';
         if (!file) return;
+        var fName = String(file.name || '').toLowerCase();
+        var fType = String(file.type || '').toLowerCase();
+        if (/\.ppt$/.test(fName)) {
+          showToast('不支援舊版 .ppt 格式，請先於 PowerPoint / Keynote 另存為 .pptx 或 .pdf');
+          return;
+        }
+        if (/\.(pdf|pptx)$/.test(fName) || /pdf|presentationml|powerpoint/.test(fType)) {
+          handleCaseDocFileUpload(file);
+          return;
+        }
         var reader = new FileReader();
         reader.onload = function () {
           try {
@@ -2196,7 +2252,7 @@
               renderCasesView();
             });
           } catch (e) {
-            showToast('匯入失敗：請確認為有效的案例 JSON 檔案');
+            showToast('匯入失敗：請確認為有效的 PDF、PPTX 或案例 JSON 檔案');
           }
         };
         reader.readAsText(file);

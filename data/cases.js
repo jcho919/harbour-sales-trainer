@@ -614,10 +614,13 @@
   function extractDocumentFile(file, lang) {
     if (!file) return Promise.reject(new Error('未選擇檔案'));
     var name = String(file.name || '').toLowerCase();
+    var mime = String(file.type || '').toLowerCase();
     if (/\.ppt$/.test(name)) {
       return Promise.reject(new Error('不支援舊版 .ppt 格式，請先於 PowerPoint / Keynote 另存為 .pptx 或 .pdf'));
     }
-    var ext = /\.pptx$/.test(name) ? 'pptx' : (/\.pdf$/.test(name) ? 'pdf' : '');
+    var ext = '';
+    if (/\.pptx$/.test(name) || /presentationml|powerpoint/.test(mime)) ext = 'pptx';
+    else if (/\.pdf$/.test(name) || /pdf/.test(mime)) ext = 'pdf';
     if (!ext) {
       return Promise.reject(new Error('僅支援 PDF (.pdf) 或 PowerPoint (.pptx) 檔案'));
     }
@@ -645,14 +648,9 @@
           }
           return data;
         });
-      }).catch(function (srvErr) {
+      }).catch(function () {
         if (ext === 'pptx') return extractPptxClientSide(file);
-        if (ext === 'pdf' && hasGemini) {
-          return AE.extractTextFromPdf(file, lang).then(function (txt) {
-            return { ok: true, kind: 'pdf', pages: 0, extractedPages: 0, text: txt, truncated: false, scanned: !txt, engine: 'gemini-pdf' };
-          });
-        }
-        throw srvErr;
+        return extractPdfClientSide(file, lang);
       });
     }
 

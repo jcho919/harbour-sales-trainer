@@ -1008,6 +1008,23 @@ for (var v35i = 0; v35i < v35Simp.length; v35i++) {
 }
 assert(v35Leaks.length === 0, 'v35 PDF/PPTX UI strings convert cleanly to Simplified (leaked: ' + v35Leaks.join('') + ')');
 
+// 33. v36 Simplified Chinese phrase conversion for 支援/擷取 & unified import labels
+assert(NS.I18n.toSimp('支援 PDF 與擷取重點') === '支持 PDF 与撷取重点', 'I18n.toSimp converts 支援->支持 and 擷取->撷取');
+var v36Copy = [
+  '📥 匯入 PDF / PPTX / JSON',
+  '📂 選擇 PDF / PPTX 檔案',
+  '亦可直接將 PDF / PPTX 拖曳到此處',
+  '請確認下方內容後按「儲存至共享案例庫」',
+  '匯入失敗：請確認為有效的 PDF、PPTX 或案例 JSON 檔案'
+].join('\n');
+var v36Simp = NS.I18n.toSimp(v36Copy);
+var v36Leaks = [];
+for (var v36i = 0; v36i < v36Simp.length; v36i++) {
+  var v36c = v36Simp.charAt(v36i);
+  if (forbiddenTC.indexOf(v36c) !== -1 && v36Leaks.indexOf(v36c) === -1) v36Leaks.push(v36c);
+}
+assert(v36Leaks.length === 0, 'v36 unified doc import UI strings convert cleanly to Simplified (leaked: ' + v36Leaks.join('') + ')');
+
 print('\n=== SUMMARY ===');
 print('PASSED: ' + passed + ' | FAILED: ' + failed);
 if (failed > 0) {
