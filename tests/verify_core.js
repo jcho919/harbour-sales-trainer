@@ -831,11 +831,11 @@ assert(NS.AIEngine.getQwenBaseUrl('intl').indexOf('dashscope-intl.aliyuncs.com')
 assert(NS.AIEngine.getQwenBaseUrl('cn').indexOf('dashscope.aliyuncs.com') !== -1, 'Qwen cn base URL uses dashscope');
 assert(NS.LiveEngine.QWEN_LIVE_MODELS[0] === 'qwen-audio-4-live', 'Default Qwen live model is qwen-audio-4-live');
 assert(NS.LiveEngine.resolveQwenVoice('auto', 'f', '陳總') === 'zhixia', 'resolveQwenVoice maps female gender to zhixia');
-assert(NS.LiveEngine.resolveQwenVoice('auto', 'm', '林小姐') === 'yunshu', 'resolveQwenVoice maps male gender to yunshu');
-assert(NS.LiveEngine.resolveQwenVoice('Ethan', 'm', '陳總') === 'yunshu', 'resolveQwenVoice migrates legacy Ethan to yunshu');
+assert(NS.LiveEngine.resolveQwenVoice('auto', 'm', '林小姐') === 'nanchuan', 'resolveQwenVoice maps male gender to nanchuan');
+assert(NS.LiveEngine.resolveQwenVoice('Ethan', 'm', '陳總') === 'nanchuan', 'resolveQwenVoice migrates legacy Ethan to nanchuan');
 assert(NS.LiveEngine.resolveQwenVoice('Cherry', 'f', '林小姐') === 'xiaoman', 'resolveQwenVoice migrates legacy Cherry to xiaoman');
 assert(NS.LiveEngine.resolveQwenVoice('wanfeng', 'm', '陳總') === 'wanfeng', 'resolveQwenVoice respects explicit voice selection');
-assert(Array.isArray(NS.LiveEngine.QWEN_LIVE_VOICES) && NS.LiveEngine.QWEN_LIVE_VOICES.indexOf('yunshu') !== -1, 'QWEN_LIVE_VOICES lists official voices');
+assert(Array.isArray(NS.LiveEngine.QWEN_LIVE_VOICES) && NS.LiveEngine.QWEN_LIVE_VOICES.indexOf('nanchuan') !== -1, 'QWEN_LIVE_VOICES lists official voices');
 var qUrlStd = NS.LiveEngine.buildQwenLiveWsUrl({ qwenRegion: 'intl', qwenLiveModel: 'qwen-audio-4-live', qwenWorkspaceId: '' });
 assert(qUrlStd === 'wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-4-live', 'buildQwenLiveWsUrl standard intl URL ok');
 var qUrlWs = NS.LiveEngine.buildQwenLiveWsUrl({ qwenRegion: 'cn', qwenLiveModel: 'qwen-audio-4-live', qwenWorkspaceId: 'ws-abc123' });
@@ -858,7 +858,7 @@ assert(qPayload.session.input_audio_format === undefined && qPayload.session.out
 assert(qPayload.session.voice === 'zhixia' && qPayload.session.modalities.indexOf('audio') !== -1, 'Qwen session.update sets voice and audio modality');
 assert(qPayload.session.instructions.indexOf('林小姐') !== -1, 'Qwen session.update injects system prompt');
 var qPayloadLegacy = NS.LiveEngine.buildQwenSessionUpdatePayload(qSession, { model: 'qwen-audio-4-live', isNativeLive: false, qwenVoice: 'auto', gender: 'm', uiLang: 'zh-TW' });
-assert(qPayloadLegacy.session.model === 'qwen-audio-4-live' && qPayloadLegacy.session.input_audio_format === 'pcm16' && qPayloadLegacy.session.voice === 'yunshu', 'Qwen legacy /realtime payload keeps pcm16 & model');
+assert(qPayloadLegacy.session.model === 'qwen-audio-4-live' && qPayloadLegacy.session.input_audio_format === 'pcm16' && qPayloadLegacy.session.voice === 'nanchuan', 'Qwen legacy /realtime payload keeps pcm16 & model');
 
 var v28Copy = [
   '阿里雲 Qwen Audio 4 Live（全雙工即時語音＋對話）',
@@ -924,6 +924,37 @@ for (var v32i = 0; v32i < v32Simp.length; v32i++) {
   if (forbiddenTC.indexOf(v32c) !== -1 && v32Leaks.indexOf(v32c) === -1) v32Leaks.push(v32c);
 }
 assert(v32Leaks.length === 0, 'v32 HTTPS Qwen relay error string converts cleanly to Simplified (leaked: ' + v32Leaks.join('') + ')');
+
+// 30. v33 Qwen PCM energy gating, opener payload & accurate voice labels i18n check
+assert(typeof NS.LiveEngine.measurePcmEnergy === 'function', 'LiveEngine exposes measurePcmEnergy');
+var silentEnergy = NS.LiveEngine.measurePcmEnergy(new Float32Array(128));
+assert(silentEnergy.rms === 0 && silentEnergy.peak === 0, 'measurePcmEnergy returns 0 for silent PCM');
+var loudSamples = new Float32Array(128);
+for (var lsi = 0; lsi < loudSamples.length; lsi++) loudSamples[lsi] = 0.25;
+var loudEnergy = NS.LiveEngine.measurePcmEnergy(loudSamples);
+assert(loudEnergy.rms > 0.008 && loudEnergy.peak >= 0.25, 'measurePcmEnergy detects audible PCM');
+
+assert(typeof NS.LiveEngine.buildQwenOpenerItemPayload === 'function', 'LiveEngine exposes buildQwenOpenerItemPayload');
+var openerPayload = NS.LiveEngine.buildQwenOpenerItemPayload(qSession);
+assert(openerPayload.type === 'session.item.create' && openerPayload.item.role === 'user' && openerPayload.item.content[0].type === 'input_text', 'buildQwenOpenerItemPayload builds valid session.item.create message');
+
+var v33Copy = [
+  '自動依形象性別配對（男 nanchuan / 女 zhixia）',
+  'nanchuan（南川・磁性男聲）',
+  'wulong（烏龍・成熟沉穩男聲）',
+  'xuesong（雪松・冷靜自信男聲）',
+  'zhixia（知夏・自然女聲）',
+  'yunshu（雲舒・溫和女聲）',
+  'xiaoman（小曼・親切女聲）',
+  'qingyou（清悠・清新女聲）'
+].join('\n');
+var v33Simp = NS.I18n.toSimp(v33Copy);
+var v33Leaks = [];
+for (var v33i = 0; v33i < v33Simp.length; v33i++) {
+  var v33c = v33Simp.charAt(v33i);
+  if (forbiddenTC.indexOf(v33c) !== -1 && v33Leaks.indexOf(v33c) === -1) v33Leaks.push(v33c);
+}
+assert(v33Leaks.length === 0, 'v33 Qwen voice labels convert cleanly to Simplified (leaked: ' + v33Leaks.join('') + ')');
 
 print('\n=== SUMMARY ===');
 print('PASSED: ' + passed + ' | FAILED: ' + failed);

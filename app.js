@@ -15,7 +15,7 @@
   var AuthGate = NS.AuthGate;
 
   var HISTORY_KEY = 'hf_trainer_history';
-  var APP_VERSION = '32';
+  var APP_VERSION = '33';
 
   var initConfig = JSON.parse(JSON.stringify(Presets.QUICK_PRESETS[0].config));
   if (Avatars && !initConfig.avatarId) {
@@ -2440,7 +2440,7 @@
     if ($('ai-qwen-workspace')) $('ai-qwen-workspace').value = settings.qwenWorkspaceId || '';
     if ($('ai-qwen-voice')) {
       var qVoice = settings.qwenVoice || 'auto';
-      if (qVoice === 'Ethan') qVoice = 'yunshu';
+      if (qVoice === 'Ethan') qVoice = 'nanchuan';
       if (qVoice === 'Cherry') qVoice = 'xiaoman';
       $('ai-qwen-voice').value = qVoice;
     }
@@ -2499,6 +2499,7 @@
     var isLockedLive = Boolean(state.session && state.session.conversationMode === 'live');
     if (!state.liveSession && !isLockedLive) {
       bar.className = 'live-call-bar hidden';
+      bar.removeAttribute('data-bar-disc');
       bar.innerHTML = '';
       return;
     }
@@ -2519,11 +2520,32 @@
             ? T('已靜音・通話保持中')
             : T('通話中・直接開口講話（可隨時打斷）');
     var sub = state.liveModel ? state.liveModel.replace(/^models\//, '') : '';
+    bar.className = 'live-call-bar' + (stCls ? ' ' + stCls : '');
+
+    // Update in place when structure matches so active clicks are never dropped
+    if (bar.querySelector('.live-call-main') && bar.getAttribute('data-bar-disc') === String(isDisc)) {
+      var statusEl = bar.querySelector('.live-call-status-text');
+      if (statusEl) statusEl.textContent = title;
+      var roleEl = bar.querySelector('.live-call-role-pill');
+      if (roleEl) roleEl.textContent = liveRoleText;
+      var subEl = bar.querySelector('.live-call-sub');
+      if (subEl) {
+        subEl.textContent = sub;
+        subEl.classList.toggle('hidden', !sub);
+      }
+      var muteBtnInPlace = $('btn-live-mute');
+      if (muteBtnInPlace) {
+        muteBtnInPlace.className = 'live-action-btn' + (state.liveMuted ? ' muted' : '');
+        muteBtnInPlace.textContent = state.liveMuted ? T('取消靜音') : T('靜音');
+      }
+      return;
+    }
+
     var bars = '';
     for (var i = 0; i < 6; i++) {
       bars += '<span class="voice-meter-bar" data-bar="' + i + '"></span>';
     }
-    bar.className = 'live-call-bar' + (stCls ? ' ' + stCls : '');
+    bar.setAttribute('data-bar-disc', String(isDisc));
     bar.innerHTML =
       '<div class="live-call-main">' +
         '<span class="live-call-dot"></span>' +
@@ -2532,7 +2554,7 @@
             '<div class="live-call-status-text">' + escapeHtml(title) + '</div>' +
             '<span class="live-call-role-pill">' + escapeHtml(liveRoleText) + '</span>' +
           '</div>' +
-          (sub ? '<div class="live-call-sub">' + escapeHtml(sub) + '</div>' : '') +
+          '<div class="live-call-sub' + (sub ? '' : ' hidden') + '">' + escapeHtml(sub) + '</div>' +
         '</div>' +
         '<span class="live-call-timer" id="live-call-timer">' + formatSeconds(state.liveSeconds) + '</span>' +
         '<span class="live-call-meter" id="live-call-meter">' + bars + '</span>' +
@@ -2542,27 +2564,6 @@
         '<button type="button" class="live-action-btn" id="btn-live-reconnect">' + escapeHtml(T('🔄 重新連線')) + '</button>' +
         '<button type="button" class="live-action-btn hangup" id="btn-live-hangup-score">' + escapeHtml(T('📞 結束本輪並評分')) + '</button>' +
       '</div>';
-
-    var muteBtn = $('btn-live-mute');
-    if (muteBtn) {
-      muteBtn.addEventListener('click', function () {
-        if (!state.liveSession) return;
-        state.liveMuted = !state.liveMuted;
-        state.liveSession.setMuted(state.liveMuted);
-        renderLiveCallBar();
-      });
-    }
-    var reconnBtn = $('btn-live-reconnect');
-    if (reconnBtn) {
-      reconnBtn.addEventListener('click', function () {
-        stopLiveCall(false, true);
-        startLiveCall();
-      });
-    }
-    var scoreBtn = $('btn-live-hangup-score');
-    if (scoreBtn) {
-      scoreBtn.addEventListener('click', function () { stopLiveCall(true); });
-    }
   }
 
   function updateLiveCallMeter(level) {
@@ -2771,8 +2772,8 @@
         }
       },
       onError: function (msg) {
-        if (msg === 'no-gemini-key') {
-          showToast('請先在右上角填入 Gemini API Key 以啟用零延遲真人通話');
+        if (msg === 'no-live-key' || msg === 'no-gemini-key') {
+          showToast('請先在右上角填入 Gemini 或阿里雲 Qwen API Key 以啟用零延遲真人通話');
           openAIModal();
         } else {
           showToast(String(msg || '即時通話連線異常'));
@@ -3438,6 +3439,24 @@
     var liveCallBtn = $('btn-live-call');
     if (liveCallBtn) {
       liveCallBtn.addEventListener('click', startLiveCall);
+    }
+    var liveCallBarEl = $('live-call-bar');
+    if (liveCallBarEl) {
+      liveCallBarEl.addEventListener('click', function (ev) {
+        var t = ev.target;
+        if (!t || !t.closest) return;
+        if (t.closest('#btn-live-mute')) {
+          if (!state.liveSession) return;
+          state.liveMuted = !state.liveMuted;
+          state.liveSession.setMuted(state.liveMuted);
+          renderLiveCallBar();
+        } else if (t.closest('#btn-live-reconnect')) {
+          stopLiveCall(false, true);
+          startLiveCall();
+        } else if (t.closest('#btn-live-hangup-score')) {
+          stopLiveCall(true);
+        }
+      });
     }
     var clientVoiceSel = $('client-voice-select');
     if (clientVoiceSel && VoiceEngine) {

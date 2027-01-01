@@ -23,14 +23,45 @@
 
   function resolveQwenVoice(voicePref, gender, clientName) {
     var pref = String(voicePref || '').trim();
-    if (pref === 'Ethan') return 'yunshu';
+    if (pref === 'Ethan') return 'nanchuan';
     if (pref === 'Cherry') return 'xiaoman';
     if (pref && pref !== 'auto') return pref;
     var g = String(gender || '').trim().toLowerCase();
     if (g === 'f') return 'zhixia';
-    if (g === 'm') return 'yunshu';
+    if (g === 'm') return 'nanchuan';
     var isFemale = /小姐|太太|太|女士|媽|妈|姐|妹|琳|美|芳|敏|婷|穎|颖|慧/.test(String(clientName || ''));
-    return isFemale ? 'zhixia' : 'yunshu';
+    return isFemale ? 'zhixia' : 'nanchuan';
+  }
+
+  function measurePcmEnergy(floatSamples) {
+    if (!floatSamples || !floatSamples.length) return { rms: 0, peak: 0 };
+    var sumSq = 0;
+    var peak = 0;
+    for (var i = 0; i < floatSamples.length; i++) {
+      var v = floatSamples[i];
+      var av = v < 0 ? -v : v;
+      if (av > peak) peak = av;
+      sumSq += v * v;
+    }
+    return { rms: Math.sqrt(sumSq / floatSamples.length), peak: peak };
+  }
+
+  function buildQwenOpenerItemPayload(session) {
+    var cfg = (session && session.config) || {};
+    var userRole = cfg.userRole === 'client' ? 'client' : 'agent';
+    var clientName = cfg.clientName || '客戶';
+    var openerText = userRole === 'client'
+      ? '（電話剛接通，請你以港灣金融資深業務員身份先開口，用 1–2 句自然口語向客戶「' + clientName + '」打招呼開場。）'
+      : '（電話剛接通，業務員已經在線上聽你說，請你以買方客戶「' + clientName + '」身份先開口，用 1–2 句簡短自然口語說出開場白或你的第一個顧慮。）';
+    return {
+      type: 'session.item.create',
+      event_id: 'opener_' + Date.now(),
+      item: {
+        role: 'user',
+        type: 'message',
+        content: [{ type: 'input_text', text: openerText }]
+      }
+    };
   }
 
   function buildQwenLiveWsUrl(settings) {
@@ -323,7 +354,8 @@
         '2. 像打真實電話一樣簡潔有力：每次回覆控制在 1–3 句自然口語（約 25–70 字），結構遵循「先同理心認同 → 用數據/比喻精準解答 → 適度反問引導需求」。',
         '3. 嚴守合規紅線：絕不承諾或默許返佣（香港違法）、絕不教唆隱瞞病史、清楚區分保證與非保證收益、絕不無依據說友商會倒閉。',
         '4. 若參考知識中附有「團隊共享實戰案例庫」，在契合客戶疑問的適當時機自然引用（例如「我之前有個跟你情況很像的客戶……」）。',
-        '5. 客戶一開口打斷你時，立刻停下來認真傾聽。'
+        '5. 客戶一開口打斷你時，立刻停下來認真傾聽。',
+        '6. 電話接通或收到開場提示時，請立即主動先說 1–2 句自然簡短的開場問候。'
       ].filter(Boolean).join('\n');
     }
 
@@ -361,7 +393,8 @@
       '2. 說話要像真實打電話一樣短促自然：每次回覆嚴格控制在 1–2 句口語（約 15–40 字），說完就停下來等業務員接話，讓對話節奏快速來回。',
       '3. 必須緊扣業務員剛才說的具體內容即時反應：被問問題就按人設如實答；業務員講得有道理或舉了具體數據比喻，語氣就自然放鬆一點再追問下一層；講得空泛、答非所問或太急促推銷，就當場打斷、表達懷疑或不耐煩。',
       '4. 若業務員踩到合規紅線（承諾返佣、教唆隱瞞病史、把非保證收益說成 100% 保證、亂說友商會倒閉），立刻表現警覺、反感並直接質疑對方。',
-      '5. 對方一開口打斷你時，立刻停下來認真聽對方說。'
+      '5. 對方一開口打斷你時，立刻停下來認真聽對方說。',
+      '6. 電話接通或收到開場提示時，請立即主動先說 1–2 句自然簡短的開場白或第一個顧慮。'
     ].filter(Boolean).join('\n');
   }
 
@@ -508,6 +541,10 @@
     var qwenAudioAppendType = 'session.input_audio.append';
     var qwenSetupTimer = null;
     var qwenConnectTimer = null;
+    var lastEmittedState = '';
+    var lastEmittedModel = '';
+    var audibleUntilCtxTime = 0;
+    var audibleHangoverUntil = 0;
     var manualStop = false;
     var setupDone = false;
     var muted = false;
@@ -523,7 +560,11 @@
     var opts = {};
 
     function emitState(st, extra) {
-      if (opts.onStateChange) opts.onStateChange(st, extra || '');
+      var modelVal = extra || '';
+      if (st === lastEmittedState && modelVal === lastEmittedModel) return;
+      lastEmittedState = st;
+      lastEmittedModel = modelVal;
+      if (opts.onStateChange) opts.onStateChange(st, modelVal);
     }
 
     function stopOutputMeter() {
@@ -540,6 +581,11 @@
       function tick() {
         if (!active || manualStop || scheduledSources.length === 0 || !playbackAnalyser) {
           stopOutputMeter();
+          return;
+        }
+        if (activeProvider === 'qwen' && playbackCtx && playbackCtx.currentTime > audibleUntilCtxTime + 0.25 && playbackCtx.currentTime > audibleHangoverUntil) {
+          stopOutputMeter();
+          emitState('listening');
           return;
         }
         playbackAnalyser.getByteTimeDomainData(playbackTimeBuf);
@@ -582,6 +628,8 @@
         } catch (e) { /* ignore */ }
       }
       nextPlayTime = 0;
+      audibleUntilCtxTime = 0;
+      audibleHangoverUntil = 0;
     }
 
     function ensurePlaybackContext() {
@@ -613,6 +661,23 @@
       var floatSamples = pcm16Base64ToFloat32(base64Data);
       if (floatSamples.length === 0) return;
       var sr = Number(sampleRate) || 24000;
+      var now = ctx.currentTime;
+      var isAudible = true;
+
+      if (activeProvider === 'qwen') {
+        var energy = measurePcmEnergy(floatSamples);
+        isAudible = energy.rms >= 0.008 || energy.peak >= 0.025;
+        if (isAudible) {
+          audibleHangoverUntil = Math.max(audibleHangoverUntil, now + 0.45);
+        } else if (now > audibleHangoverUntil) {
+          if (lastEmittedState === 'speaking' && now > audibleUntilCtxTime + 0.15) {
+            stopOutputMeter();
+            emitState('listening');
+          }
+          return;
+        }
+      }
+
       var buffer = ctx.createBuffer(1, floatSamples.length, sr);
       buffer.getChannelData(0).set(floatSamples);
 
@@ -627,7 +692,6 @@
         ctx.resume().catch(function () {});
       }
 
-      var now = ctx.currentTime;
       var startAt = nextPlayTime > now + 0.01 ? nextPlayTime : now + 0.025;
       nextPlayTime = startAt + buffer.duration;
       scheduledSources.push(src);
@@ -643,8 +707,11 @@
 
       try {
         src.start(startAt);
-        startOutputMeter();
-        emitState('speaking');
+        if (activeProvider !== 'qwen' || isAudible) {
+          audibleUntilCtxTime = Math.max(audibleUntilCtxTime, startAt + buffer.duration);
+          startOutputMeter();
+          emitState('speaking');
+        }
       } catch (e) { /* ignore */ }
     }
 
@@ -709,6 +776,8 @@
       }
       active = false;
       setupDone = false;
+      lastEmittedState = '';
+      lastEmittedModel = '';
     }
 
     function startMicStreaming(mediaStream) {
@@ -1048,6 +1117,9 @@
           var relayUrl = relayCandidates[idx];
           var qwenSessionSent = false;
           var qwenMinimalRetried = false;
+          var qwenOpenerSent = false;
+          var lastQwenOutStartMs = -1;
+          var lastQwenInStartMs = -1;
           var candidateOpened = false;
           var candidateFailed = false;
           var sock = null;
@@ -1139,6 +1211,9 @@
             }
             if (evType === 'proxy.error' || evType === 'error') {
               var msg = String(data.message || (data.error && data.error.message) || 'Qwen Live 連線錯誤');
+              if (/session\.item\.create/i.test(msg)) {
+                return;
+              }
               if (/Unsupported value 'input_audio_buffer\.append'/i.test(msg)) {
                 qwenAudioAppendType = 'session.input_audio.append';
                 return;
@@ -1178,6 +1253,12 @@
                 setupDone = true;
                 emitState('listening', currentModel);
                 if (mediaStream) startMicStreaming(mediaStream);
+                if (isNativeLive && !qwenOpenerSent) {
+                  qwenOpenerSent = true;
+                  try {
+                    sock.send(JSON.stringify(buildQwenOpenerItemPayload(opts.session)));
+                  } catch (e) { /* ignore */ }
+                }
               }
               return;
             }
@@ -1195,6 +1276,11 @@
             if (evType === 'session.input_transcript.delta') {
               var inDelta = sanitizeLiveTranscript(data.delta || data.text || '');
               if (inDelta) {
+                if (data.start_ms !== undefined && lastQwenInStartMs !== -1 && data.start_ms !== lastQwenInStartMs) {
+                  finalizePendingUser();
+                }
+                if (curClientText.trim()) finalizePendingClient();
+                if (data.start_ms !== undefined) lastQwenInStartMs = data.start_ms;
                 curUserText = sanitizeLiveTranscript(curUserText + inDelta);
                 if (opts.onUserTranscript) opts.onUserTranscript(curUserText, false);
               }
@@ -1217,6 +1303,10 @@
               var outDelta = sanitizeLiveTranscript(data.delta || data.text || '');
               if (outDelta) {
                 finalizePendingUser();
+                if (data.start_ms !== undefined && lastQwenOutStartMs !== -1 && data.start_ms !== lastQwenOutStartMs) {
+                  finalizePendingClient();
+                }
+                if (data.start_ms !== undefined) lastQwenOutStartMs = data.start_ms;
                 curClientText = sanitizeLiveTranscript(curClientText + outDelta);
                 if (opts.onClientTranscript) opts.onClientTranscript(curClientText, false);
               }
@@ -1284,6 +1374,10 @@
         isResumedConnection = false;
         reconnectAttempts = 0;
         minimalSetup = false;
+        lastEmittedState = '';
+        lastEmittedModel = '';
+        audibleUntilCtxTime = 0;
+        audibleHangoverUntil = 0;
 
         if (VoiceEngine && VoiceEngine.stopSpeaking) VoiceEngine.stopSpeaking();
         emitState('connecting');
@@ -1347,6 +1441,8 @@
     QWEN_LIVE_VOICES: QWEN_LIVE_VOICES,
     resolveVoiceName: resolveVoiceName,
     resolveQwenVoice: resolveQwenVoice,
+    measurePcmEnergy: measurePcmEnergy,
+    buildQwenOpenerItemPayload: buildQwenOpenerItemPayload,
     buildQwenLiveWsUrl: buildQwenLiveWsUrl,
     getQwenAudioAppendType: getQwenAudioAppendType,
     getQwenRelayCandidates: getQwenRelayCandidates,
