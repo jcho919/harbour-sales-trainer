@@ -12,9 +12,10 @@
   var Avatars = NS.Avatars;
   var AvatarEngine = NS.AvatarEngine;
   var CaseLibrary = NS.CaseLibrary;
+  var AuthGate = NS.AuthGate;
 
   var HISTORY_KEY = 'hf_trainer_history';
-  var APP_VERSION = '25';
+  var APP_VERSION = '26';
 
   var initConfig = JSON.parse(JSON.stringify(Presets.QUICK_PRESETS[0].config));
   if (Avatars && !initConfig.avatarId) {
@@ -145,6 +146,12 @@
 
     $('lang-tw').classList.toggle('active', lang === 'zh-TW');
     $('lang-cn').classList.toggle('active', lang === 'zh-CN');
+    var aTw = $('auth-lang-tw');
+    var aCn = $('auth-lang-cn');
+    if (aTw) aTw.classList.toggle('active', lang === 'zh-TW');
+    if (aCn) aCn.classList.toggle('active', lang === 'zh-CN');
+    var authPwd = $('auth-password');
+    if (authPwd) authPwd.placeholder = T('請輸入團隊登入密碼');
 
     var nameInput = $('cfg-client-name');
     if (nameInput) nameInput.placeholder = T('例如：陳總、林小姐');
@@ -3013,9 +3020,96 @@
     });
   }
 
+  // ==================== Password Login Gate ====================
+  function syncAuthGateUI() {
+    var gate = $('auth-gate');
+    var errEl = $('auth-error');
+    var pwdEl = $('auth-password');
+    var authed = !AuthGate || !AuthGate.isAuthenticated || AuthGate.isAuthenticated();
+    if (document.body) {
+      document.body.classList.toggle('auth-locked', !authed);
+    }
+    if (gate) gate.classList.toggle('hidden', authed);
+    if (!authed) {
+      if (errEl) errEl.classList.add('hidden');
+      if (pwdEl) {
+        pwdEl.value = '';
+        setTimeout(function () { try { pwdEl.focus(); } catch (e) { /* ignore */ } }, 40);
+      }
+    }
+  }
+
   // ==================== Init & Global Listeners ====================
   function init() {
     refreshStaticText();
+    syncAuthGateUI();
+
+    var authForm = $('auth-form');
+    if (authForm && AuthGate) {
+      authForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var pwdEl = $('auth-password');
+        var remEl = $('auth-remember');
+        var errEl = $('auth-error');
+        var cardEl = authForm.closest('.auth-card');
+        var ok = AuthGate.login(pwdEl ? pwdEl.value : '', remEl ? remEl.checked : true);
+        if (ok) {
+          if (errEl) errEl.classList.add('hidden');
+          syncAuthGateUI();
+          showToast('登入成功，歡迎使用！');
+        } else {
+          if (errEl) {
+            errEl.textContent = T('密碼錯誤，請重新輸入');
+            errEl.classList.remove('hidden');
+          }
+          if (cardEl) {
+            cardEl.classList.remove('shake');
+            void cardEl.offsetWidth;
+            cardEl.classList.add('shake');
+          }
+          if (pwdEl) {
+            pwdEl.focus();
+            pwdEl.select();
+          }
+        }
+      });
+    }
+    var authVisBtn = $('btn-auth-toggle-vis');
+    if (authVisBtn) {
+      authVisBtn.addEventListener('click', function () {
+        var pwdEl = $('auth-password');
+        if (!pwdEl) return;
+        pwdEl.type = pwdEl.type === 'password' ? 'text' : 'password';
+        authVisBtn.textContent = pwdEl.type === 'password' ? '👁' : '🙈';
+      });
+    }
+    var authLangTw = $('auth-lang-tw');
+    if (authLangTw) {
+      authLangTw.addEventListener('click', function () {
+        I18n.setLang('zh-TW');
+        refreshStaticText();
+      });
+    }
+    var authLangCn = $('auth-lang-cn');
+    if (authLangCn) {
+      authLangCn.addEventListener('click', function () {
+        I18n.setLang('zh-CN');
+        refreshStaticText();
+      });
+    }
+    var logoutBtn = $('btn-auth-logout');
+    if (logoutBtn && AuthGate) {
+      logoutBtn.addEventListener('click', function () {
+        clearHandsFreeTimer();
+        stopLiveCall(false);
+        stopActiveVoice(true);
+        stopCaseVoiceRecording(true);
+        if (VoiceEngine && VoiceEngine.stopSpeaking) VoiceEngine.stopSpeaking();
+        AuthGate.logout();
+        syncAuthGateUI();
+        showToast('已登出並鎖定系統');
+      });
+    }
 
     // Header navigation
     $('btn-brand-home').addEventListener('click', function () { switchView('setup'); });

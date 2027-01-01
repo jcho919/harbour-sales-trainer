@@ -21,7 +21,7 @@ warnings.filterwarnings('ignore', category=RuntimeWarning)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CASES_FILE = os.path.join(BASE_DIR, 'data', 'shared_cases.json')
-APP_VERSION = '25'
+APP_VERSION = '26'
 _cases_lock = threading.Lock()
 ALLOWED_STT_EXTS = {'.mp3', '.m4a', '.wav', '.webm', '.ogg', '.mp4', '.aac', '.flac'}
 

@@ -3,6 +3,7 @@
 
 var window = globalThis;
 load('data/i18n.js');
+load('data/auth.js');
 load('data/presets.js');
 load('data/avatars.js');
 load('data/knowledge.js');
@@ -769,6 +770,33 @@ for (var v23i = 0; v23i < v23Simp.length; v23i++) {
   if (forbiddenTC.indexOf(v23c) !== -1 && v23Leaks.indexOf(v23c) === -1) v23Leaks.push(v23c);
 }
 assert(v23Leaks.length === 0, 'v23 shared case library UI strings convert cleanly to Simplified (leaked: ' + v23Leaks.join('') + ')');
+
+// 25. v26 AuthGate SHA-256 digest, password verification & i18n check
+assert(Boolean(NS.AuthGate), 'AuthGate module loaded');
+assert(NS.AuthGate.sha256('abc') === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', 'AuthGate.sha256 matches FIPS 180-4 test vector');
+assert(/^[0-9a-f]{64}$/.test(NS.AuthGate.PASSWORD_HASH), 'AuthGate.PASSWORD_HASH is valid 64-char hex');
+assert(NS.AuthGate.verifyPassword('HF' + '8888') === true, 'AuthGate.verifyPassword accepts configured password');
+assert(NS.AuthGate.verifyPassword('wrongpass') === false, 'AuthGate.verifyPassword rejects wrong password');
+assert(NS.AuthGate.verifyPassword('') === false, 'AuthGate.verifyPassword rejects empty password');
+
+var v26Copy = [
+  '團隊內部練習系統・請輸入登入密碼',
+  '團隊登入密碼',
+  '請輸入團隊登入密碼',
+  '記住此裝置（下次免重複輸入）',
+  '登入系統',
+  '登入成功，歡迎使用！',
+  '密碼錯誤，請重新輸入',
+  '登出',
+  '已登出並鎖定系統'
+].join('\n');
+var v26Simp = NS.I18n.toSimp(v26Copy);
+var v26Leaks = [];
+for (var v26i = 0; v26i < v26Simp.length; v26i++) {
+  var v26c = v26Simp.charAt(v26i);
+  if (forbiddenTC.indexOf(v26c) !== -1 && v26Leaks.indexOf(v26c) === -1) v26Leaks.push(v26c);
+}
+assert(v26Leaks.length === 0, 'v26 auth gate UI strings convert cleanly to Simplified (leaked: ' + v26Leaks.join('') + ')');
 
 print('\n=== SUMMARY ===');
 print('PASSED: ' + passed + ' | FAILED: ' + failed);

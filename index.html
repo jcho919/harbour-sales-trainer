@@ -4,9 +4,46 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>港灣金融・業務員模擬對話與評分練習系統</title>
-  <link rel="stylesheet" href="styles.css?v=25" />
+  <link rel="stylesheet" href="styles.css?v=26" />
 </head>
-<body>
+<body class="auth-locked">
+  <!-- ==================== Password Login Gate ==================== -->
+  <div class="auth-gate" id="auth-gate" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
+    <div class="auth-card">
+      <div class="auth-lang-row">
+        <div class="lang-toggle auth-lang-toggle" role="group" aria-label="Language switch">
+          <button type="button" class="lang-btn active" id="auth-lang-tw">繁體</button>
+          <button type="button" class="lang-btn" id="auth-lang-cn">简体</button>
+        </div>
+      </div>
+
+      <div class="auth-brand">
+        <div class="brand-mark auth-brand-mark">港</div>
+        <h1 class="auth-title" id="auth-gate-title" data-i18n="港灣金融・銷售模擬實戰">港灣金融・銷售模擬實戰</h1>
+        <p class="auth-subtitle" data-i18n="團隊內部練習系統・請輸入登入密碼">團隊內部練習系統・請輸入登入密碼</p>
+      </div>
+
+      <form id="auth-form" class="auth-form">
+        <div class="form-group">
+          <label class="form-label" for="auth-password" data-i18n="團隊登入密碼">團隊登入密碼</label>
+          <div class="auth-password-wrap">
+            <input type="password" id="auth-password" class="input" autocomplete="current-password" required />
+            <button type="button" class="auth-vis-btn" id="btn-auth-toggle-vis" aria-label="顯示或隱藏密碼" title="顯示或隱藏密碼">👁</button>
+          </div>
+        </div>
+
+        <label class="autosend-toggle auth-remember">
+          <input type="checkbox" id="auth-remember" checked />
+          <span data-i18n="記住此裝置（下次免重複輸入）">記住此裝置（下次免重複輸入）</span>
+        </label>
+
+        <div class="auth-error hidden" id="auth-error"></div>
+
+        <button type="submit" class="btn btn-primary btn-lg auth-submit-btn" id="btn-auth-submit" data-i18n="登入系統">登入系統</button>
+      </form>
+    </div>
+  </div>
+
   <header class="app-header">
     <div class="header-inner">
       <div class="brand" id="btn-brand-home" role="button" tabindex="0">
@@ -35,6 +72,8 @@
           <span class="status-dot" id="engine-status-dot"></span>
           <span id="engine-status-text" data-i18n="離線模式">離線模式</span>
         </button>
+
+        <button type="button" class="engine-badge-btn" id="btn-auth-logout" title="登出並鎖定頁面" data-i18n="🔒 登出">🔒 登出</button>
       </div>
     </div>
   </header>
@@ -409,17 +448,18 @@
   <div class="toast hidden" id="app-toast"></div>
 
   <!-- Classic script loading (works directly via file:// with zero build step!) -->
-  <script src="data/i18n.js?v=25"></script>
-  <script src="data/presets.js?v=25"></script>
-  <script src="data/avatars.js?v=25"></script>
-  <script src="data/knowledge.js?v=25"></script>
-  <script src="data/knowledge_ext.js?v=25"></script>
-  <script src="data/cases.js?v=25"></script>
-  <script src="engine/offline.js?v=25"></script>
-  <script src="engine/ai.js?v=25"></script>
-  <script src="engine/voice.js?v=25"></script>
-  <script src="engine/live.js?v=25"></script>
-  <script src="engine/avatar.js?v=25"></script>
-  <script src="app.js?v=25"></script>
+  <script src="data/i18n.js?v=26"></script>
+  <script src="data/auth.js?v=26"></script>
+  <script src="data/presets.js?v=26"></script>
+  <script src="data/avatars.js?v=26"></script>
+  <script src="data/knowledge.js?v=26"></script>
+  <script src="data/knowledge_ext.js?v=26"></script>
+  <script src="data/cases.js?v=26"></script>
+  <script src="engine/offline.js?v=26"></script>
+  <script src="engine/ai.js?v=26"></script>
+  <script src="engine/voice.js?v=26"></script>
+  <script src="engine/live.js?v=26"></script>
+  <script src="engine/avatar.js?v=26"></script>
+  <script src="app.js?v=26"></script>
 </body>
 </html>
