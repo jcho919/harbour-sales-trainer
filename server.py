@@ -21,7 +21,7 @@ warnings.filterwarnings('ignore', category=RuntimeWarning)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CASES_FILE = os.path.join(BASE_DIR, 'data', 'shared_cases.json')
-APP_VERSION = '30'
+APP_VERSION = '31'
 _cases_lock = threading.Lock()
 ALLOWED_STT_EXTS = {'.mp3', '.m4a', '.wav', '.webm', '.ogg', '.mp4', '.aac', '.flac'}
 
@@ -613,15 +613,30 @@ def _start_qwen_ws_relay(base_port):
             await client_ws.send(json.dumps({'type': 'proxy.connected', 'url': target_url}))
             print('[QwenRelay] Connected upstream host=%s' % (urlparse(target_url).hostname or ''), flush=True)
 
-            async def _pump(src, dst):
+            async def _pump(src, dst, log_upstream=False):
+                skip_types = {
+                    'session.output_audio.delta',
+                    'response.audio.delta',
+                    'response.output_audio.delta',
+                }
                 try:
                     async for msg in src:
+                        if log_upstream and isinstance(msg, str):
+                            try:
+                                parsed_msg = json.loads(msg)
+                                ev_type = str(parsed_msg.get('type') or '')
+                                if ev_type not in skip_types:
+                                    safe = {k: v for k, v in parsed_msg.items() if k not in ('audio', 'delta')}
+                                    snippet = json.dumps(safe, ensure_ascii=False)[:320]
+                                    print('[QwenRelay] <- %s: %s' % (ev_type or 'unknown', snippet), flush=True)
+                            except Exception:
+                                pass
                         await dst.send(msg)
                 except Exception:
                     pass
 
-            t1 = asyncio.create_task(_pump(client_ws, upstream))
-            t2 = asyncio.create_task(_pump(upstream, client_ws))
+            t1 = asyncio.create_task(_pump(client_ws, upstream, log_upstream=False))
+            t2 = asyncio.create_task(_pump(upstream, client_ws, log_upstream=True))
             done, pending = await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
             for task in pending:
                 task.cancel()

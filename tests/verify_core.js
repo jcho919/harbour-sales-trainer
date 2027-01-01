@@ -831,8 +831,11 @@ assert(NS.AIEngine.getQwenBaseUrl('intl').indexOf('dashscope-intl.aliyuncs.com')
 assert(NS.AIEngine.getQwenBaseUrl('cn').indexOf('dashscope.aliyuncs.com') !== -1, 'Qwen cn base URL uses dashscope');
 assert(NS.LiveEngine.QWEN_LIVE_MODELS[0] === 'qwen-audio-4-live', 'Default Qwen live model is qwen-audio-4-live');
 assert(NS.LiveEngine.resolveQwenVoice('auto', 'f', '陳總') === 'zhixia', 'resolveQwenVoice maps female gender to zhixia');
-assert(NS.LiveEngine.resolveQwenVoice('auto', 'm', '林小姐') === 'Ethan', 'resolveQwenVoice maps male gender to Ethan');
-assert(NS.LiveEngine.resolveQwenVoice('Cherry', 'm', '陳總') === 'Cherry', 'resolveQwenVoice respects explicit voice selection');
+assert(NS.LiveEngine.resolveQwenVoice('auto', 'm', '林小姐') === 'yunshu', 'resolveQwenVoice maps male gender to yunshu');
+assert(NS.LiveEngine.resolveQwenVoice('Ethan', 'm', '陳總') === 'yunshu', 'resolveQwenVoice migrates legacy Ethan to yunshu');
+assert(NS.LiveEngine.resolveQwenVoice('Cherry', 'f', '林小姐') === 'xiaoman', 'resolveQwenVoice migrates legacy Cherry to xiaoman');
+assert(NS.LiveEngine.resolveQwenVoice('wanfeng', 'm', '陳總') === 'wanfeng', 'resolveQwenVoice respects explicit voice selection');
+assert(Array.isArray(NS.LiveEngine.QWEN_LIVE_VOICES) && NS.LiveEngine.QWEN_LIVE_VOICES.indexOf('yunshu') !== -1, 'QWEN_LIVE_VOICES lists official voices');
 var qUrlStd = NS.LiveEngine.buildQwenLiveWsUrl({ qwenRegion: 'intl', qwenLiveModel: 'qwen-audio-4-live', qwenWorkspaceId: '' });
 assert(qUrlStd === 'wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-4-live', 'buildQwenLiveWsUrl standard intl URL ok');
 var qUrlWs = NS.LiveEngine.buildQwenLiveWsUrl({ qwenRegion: 'cn', qwenLiveModel: 'qwen-audio-4-live', qwenWorkspaceId: 'ws-abc123' });
@@ -848,10 +851,14 @@ var qSession = NS.OfflineEngine.createSession({
   secondaryModule: '',
   mode: 'training'
 });
-var qPayload = NS.LiveEngine.buildQwenSessionUpdatePayload(qSession, { model: 'qwen-audio-4-live', qwenVoice: 'auto', gender: 'f', uiLang: 'zh-TW' });
-assert(qPayload.type === 'session.update' && qPayload.session.model === 'qwen-audio-4-live', 'Qwen session.update uses qwen-audio-4-live');
+var qPayload = NS.LiveEngine.buildQwenSessionUpdatePayload(qSession, { model: 'qwen-audio-4-live', isNativeLive: true, qwenVoice: 'auto', gender: 'f', uiLang: 'zh-TW' });
+assert(qPayload.type === 'session.update' && qPayload.session.model === 'beta', 'Qwen /api-ws/v1/live session.update uses model=beta');
+assert(qPayload.session.delegation && qPayload.session.delegation.type === 'none', 'Qwen /api-ws/v1/live session.update sets delegation.type=none');
+assert(qPayload.session.input_audio_format === undefined && qPayload.session.output_audio_format === undefined && qPayload.session.turn_detection === undefined, 'Qwen /api-ws/v1/live session.update omits legacy realtime-only fields');
 assert(qPayload.session.voice === 'zhixia' && qPayload.session.modalities.indexOf('audio') !== -1, 'Qwen session.update sets voice and audio modality');
 assert(qPayload.session.instructions.indexOf('林小姐') !== -1, 'Qwen session.update injects system prompt');
+var qPayloadLegacy = NS.LiveEngine.buildQwenSessionUpdatePayload(qSession, { model: 'qwen-audio-4-live', isNativeLive: false, qwenVoice: 'auto', gender: 'm', uiLang: 'zh-TW' });
+assert(qPayloadLegacy.session.model === 'qwen-audio-4-live' && qPayloadLegacy.session.input_audio_format === 'pcm16' && qPayloadLegacy.session.voice === 'yunshu', 'Qwen legacy /realtime payload keeps pcm16 & model');
 
 var v28Copy = [
   '阿里雲 Qwen Audio 4 Live（全雙工即時語音＋對話）',
@@ -862,9 +869,12 @@ var v28Copy = [
   '即時語音模型',
   'Workspace ID（選填，Model Studio 專區域名）',
   '即時語音音色',
-  '自動依形象性別配對（男 Ethan / 女 zhixia）',
+  '自動依形象性別配對（男 yunshu / 女 zhixia）',
   '自然女聲',
   '沉穩男聲',
+  '成熟男聲',
+  '溫柔女聲',
+  '磁性男聲',
   '親切女聲',
   '自訂 WebSocket 中繼網址（選填）',
   '瀏覽器 WebSocket 無法直接帶 Bearer 標頭，本地啟動「啟動練習.command」會自動開啟中繼。'

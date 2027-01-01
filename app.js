@@ -15,7 +15,7 @@
   var AuthGate = NS.AuthGate;
 
   var HISTORY_KEY = 'hf_trainer_history';
-  var APP_VERSION = '30';
+  var APP_VERSION = '31';
 
   var initConfig = JSON.parse(JSON.stringify(Presets.QUICK_PRESETS[0].config));
   if (Avatars && !initConfig.avatarId) {
@@ -2438,7 +2438,12 @@
     if ($('ai-qwen-region')) $('ai-qwen-region').value = (settings.qwenRegion === 'cn' || settings.qwenRegion === 'hk') ? settings.qwenRegion : 'intl';
     if ($('ai-qwen-live-model')) $('ai-qwen-live-model').value = settings.qwenLiveModel || 'qwen-audio-4-live';
     if ($('ai-qwen-workspace')) $('ai-qwen-workspace').value = settings.qwenWorkspaceId || '';
-    if ($('ai-qwen-voice')) $('ai-qwen-voice').value = settings.qwenVoice || 'auto';
+    if ($('ai-qwen-voice')) {
+      var qVoice = settings.qwenVoice || 'auto';
+      if (qVoice === 'Ethan') qVoice = 'yunshu';
+      if (qVoice === 'Cherry') qVoice = 'xiaoman';
+      $('ai-qwen-voice').value = qVoice;
+    }
     if ($('ai-qwen-proxy')) $('ai-qwen-proxy').value = settings.qwenWsProxyUrl || '';
     $('ai-test-result').classList.add('hidden');
     syncAIModalFields();

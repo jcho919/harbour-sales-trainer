@@ -16,14 +16,21 @@
     'qwen-audio-3.1-realtime-plus'
   ];
 
+  var QWEN_LIVE_VOICES = [
+    'zhixia', 'yunshu', 'xiaoman', 'wanfeng', 'qingyou', 'poxiao',
+    'maiya', 'wulong', 'xuesong', 'tinglan', 'xiyu', 'nanchuan'
+  ];
+
   function resolveQwenVoice(voicePref, gender, clientName) {
     var pref = String(voicePref || '').trim();
+    if (pref === 'Ethan') return 'yunshu';
+    if (pref === 'Cherry') return 'xiaoman';
     if (pref && pref !== 'auto') return pref;
     var g = String(gender || '').trim().toLowerCase();
     if (g === 'f') return 'zhixia';
-    if (g === 'm') return 'Ethan';
+    if (g === 'm') return 'yunshu';
     var isFemale = /小姐|太太|太|女士|媽|妈|姐|妹|琳|美|芳|敏|婷|穎|颖|慧/.test(String(clientName || ''));
-    return isFemale ? 'zhixia' : 'Ethan';
+    return isFemale ? 'zhixia' : 'yunshu';
   }
 
   function buildQwenLiveWsUrl(settings) {
@@ -48,8 +55,23 @@
   function buildQwenSessionUpdatePayload(session, options) {
     var opts = options || {};
     var cfg = (session && session.config) || {};
-    var model = String(opts.model || 'qwen-audio-4-live').trim() || 'qwen-audio-4-live';
+    var isNativeLive = opts.isNativeLive !== false;
     var voice = resolveQwenVoice(opts.qwenVoice, opts.gender, cfg.clientName);
+    var instructions = buildLiveSystemPrompt(session, opts.uiLang);
+    if (isNativeLive) {
+      return {
+        type: 'session.update',
+        event_id: 'setup_' + Date.now(),
+        session: {
+          model: 'beta',
+          modalities: ['text', 'audio'],
+          voice: voice,
+          delegation: { type: 'none' },
+          instructions: instructions
+        }
+      };
+    }
+    var model = String(opts.model || 'qwen-audio-4-live').trim() || 'qwen-audio-4-live';
     var useSmartTurn = opts.useSmartTurn !== false;
     return {
       type: 'session.update',
@@ -58,7 +80,7 @@
         model: model,
         modalities: ['text', 'audio'],
         voice: voice,
-        instructions: buildLiveSystemPrompt(session, opts.uiLang),
+        instructions: instructions,
         input_audio_format: 'pcm16',
         output_audio_format: 'pcm16',
         turn_detection: {
@@ -465,6 +487,7 @@
     var active = false;
     var activeProvider = 'gemini';
     var qwenAudioAppendType = 'session.input_audio.append';
+    var qwenSetupTimer = null;
     var manualStop = false;
     var setupDone = false;
     var muted = false;
@@ -635,6 +658,10 @@
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
+      }
+      if (qwenSetupTimer) {
+        clearTimeout(qwenSetupTimer);
+        qwenSetupTimer = null;
       }
       flushPlayback();
       teardownCapture();
@@ -979,9 +1006,31 @@
           return;
         }
         var targetWsUrl = buildQwenLiveWsUrl(settings);
+        var isNativeLive = targetWsUrl.indexOf('/api-ws/v1/live') !== -1;
+        var qwenSessionSent = false;
+        var qwenMinimalRetried = false;
         qwenAudioAppendType = getQwenAudioAppendType(targetWsUrl);
         currentModel = settings.qwenLiveModel || 'qwen-audio-4-live';
         emitState('connecting', currentModel);
+
+        function sendQwenSessionUpdate() {
+          if (qwenSetupTimer) {
+            clearTimeout(qwenSetupTimer);
+            qwenSetupTimer = null;
+          }
+          if (!active || manualStop || !ws || ws.readyState !== 1 || qwenSessionSent) return;
+          qwenSessionSent = true;
+          var sessPayload = buildQwenSessionUpdatePayload(opts.session, {
+            model: currentModel,
+            isNativeLive: isNativeLive,
+            qwenVoice: settings.qwenVoice,
+            gender: opts.gender,
+            uiLang: opts.uiLang,
+            useSmartTurn: true
+          });
+          try { ws.send(JSON.stringify(sessPayload)); } catch (e) { /* ignore */ }
+        }
+
         try {
           ws = new global.WebSocket(relayUrl);
         } catch (e) {
@@ -1010,14 +1059,11 @@
           try { data = JSON.parse(txt); } catch (e) { return; }
           var evType = String(data.type || '');
           if (evType === 'proxy.connected') {
-            var sessPayload = buildQwenSessionUpdatePayload(opts.session, {
-              model: currentModel,
-              qwenVoice: settings.qwenVoice,
-              gender: opts.gender,
-              uiLang: opts.uiLang,
-              useSmartTurn: true
-            });
-            try { ws.send(JSON.stringify(sessPayload)); } catch (e) { /* ignore */ }
+            if (qwenSetupTimer) clearTimeout(qwenSetupTimer);
+            qwenSetupTimer = setTimeout(function () {
+              qwenSetupTimer = null;
+              if (!qwenSessionSent) sendQwenSessionUpdate();
+            }, 1200);
             return;
           }
           if (evType === 'proxy.error' || evType === 'error') {
@@ -1030,10 +1076,33 @@
               qwenAudioAppendType = 'input_audio_buffer.append';
               return;
             }
+            if (!setupDone && !qwenMinimalRetried && /InvalidParameter|request parameter is invalid/i.test(msg)) {
+              qwenMinimalRetried = true;
+              try {
+                ws.send(JSON.stringify({
+                  type: 'session.update',
+                  event_id: 'setup_min_' + Date.now(),
+                  session: {
+                    modalities: ['text', 'audio'],
+                    voice: resolveQwenVoice(settings.qwenVoice, opts.gender, opts.session && opts.session.config ? opts.session.config.clientName : ''),
+                    instructions: buildLiveSystemPrompt(opts.session, opts.uiLang)
+                  }
+                }));
+              } catch (e) { /* ignore */ }
+              return;
+            }
             if (opts.onError) opts.onError('Qwen Audio 4 Live 錯誤：' + msg.slice(0, 140));
             return;
           }
-          if (evType === 'session.created' || evType === 'session.updated') {
+          if (evType === 'session.created') {
+            if (qwenSetupTimer) {
+              clearTimeout(qwenSetupTimer);
+              qwenSetupTimer = null;
+            }
+            if (!qwenSessionSent) sendQwenSessionUpdate();
+            return;
+          }
+          if (evType === 'session.updated') {
             if (!setupDone) {
               setupDone = true;
               emitState('listening', currentModel);
@@ -1190,6 +1259,7 @@
     LIVE_MODELS: LIVE_MODELS,
     LIVE_VOICES: LIVE_VOICES,
     QWEN_LIVE_MODELS: QWEN_LIVE_MODELS,
+    QWEN_LIVE_VOICES: QWEN_LIVE_VOICES,
     resolveVoiceName: resolveVoiceName,
     resolveQwenVoice: resolveQwenVoice,
     buildQwenLiveWsUrl: buildQwenLiveWsUrl,
