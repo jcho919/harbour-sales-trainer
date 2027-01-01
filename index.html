@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>港灣金融・業務員模擬對話與評分練習系統</title>
+  <link rel="stylesheet" href="styles.css?v=24" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand" id="btn-brand-home" role="button" tabindex="0">
+        <div class="brand-mark">港</div>
+        <div>
+          <div class="brand-title" data-i18n="港灣金融・銷售模擬實戰">港灣金融・銷售模擬實戰</div>
+          <div class="brand-subtitle" data-i18n="依據 2024 年 12 月版 54 頁團隊手冊・雙引擎評分練習">依據 2024 年 12 月版 54 頁團隊手冊・雙引擎評分練習</div>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <nav class="nav-tabs" aria-label="Primary navigation">
+          <button type="button" class="nav-tab active" data-view="setup" id="tab-setup" data-i18n="課前設定">課前設定</button>
+          <button type="button" class="nav-tab hidden" data-view="chat" id="tab-chat" data-i18n="模擬對話">模擬對話</button>
+          <button type="button" class="nav-tab hidden" data-view="report" id="tab-report" data-i18n="評分報告">評分報告</button>
+          <button type="button" class="nav-tab" data-view="cases" id="tab-cases" data-i18n="案例共享庫">案例共享庫</button>
+          <button type="button" class="nav-tab" data-view="history" id="tab-history" data-i18n="歷史紀錄">歷史紀錄</button>
+        </nav>
+
+        <div class="lang-toggle" role="group" aria-label="Language switch">
+          <button type="button" class="lang-btn active" id="lang-tw">繁體</button>
+          <button type="button" class="lang-btn" id="lang-cn">简体</button>
+        </div>
+
+        <button type="button" class="engine-badge-btn" id="btn-open-ai-modal">
+          <span class="status-dot" id="engine-status-dot"></span>
+          <span id="engine-status-text" data-i18n="離線模式">離線模式</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <!-- ==================== View 1: Setup ==================== -->
+    <section id="view-setup">
+      <div class="hero-banner">
+        <div>
+          <h1 data-i18n="選擇你的模擬客戶，開始一對一實戰演練">選擇你的模擬客戶，開始一對一實戰演練</h1>
+          <p data-i18n="點擊下方一鍵預設角色卡即可立即套用，亦可自由微調客戶態度、興趣、工作家庭背景與感興趣的產品模組。對話結束後系統會按 5 大維度給出準確度評分、紅線檢查與改善話術對照。">點擊下方一鍵預設角色卡即可立即套用，亦可自由微調客戶態度、興趣、工作家庭背景與感興趣的產品模組。對話結束後系統會按 5 大維度給出準確度評分、紅線檢查與改善話術對照。</p>
+        </div>
+        <div class="hero-meta-chips">
+          <span class="chip crimson" data-i18n="9 大產品與議題模組">9 大產品與議題模組</span>
+          <span class="chip" data-i18n="53 組手冊攻防情境">53 組手冊攻防情境</span>
+          <span class="chip emerald" data-i18n="支援零延遲真人語音通話">支援零延遲真人語音通話</span>
+          <button type="button" class="chip gold cases-entry-chip" id="btn-setup-open-cases" data-i18n="＋ 團隊案例共享庫">＋ 團隊案例共享庫</button>
+        </div>
+      </div>
+
+      <div class="section-header">
+        <div>
+          <h2 class="section-title" data-i18n="一鍵預設情境卡">一鍵預設情境卡</h2>
+          <p class="section-desc" data-i18n="點選任一預設自動填滿下方設定，亦可儲存自己的自訂預設。">點選任一預設自動填滿下方設定，亦可儲存自己的自訂預設。</p>
+        </div>
+      </div>
+
+      <div class="presets-grid" id="presets-grid"></div>
+
+      <div class="card">
+        <div class="section-header" style="margin-bottom: 18px;">
+          <div>
+            <h2 class="section-title" data-i18n="詳細客戶與練習設定">詳細客戶與練習設定</h2>
+            <p class="section-desc" data-i18n="全部欄位皆可自由組合，設定完成後按下「進入模擬對話室」。">全部欄位皆可自由組合，設定完成後按下「進入模擬對話室」。</p>
+          </div>
+        </div>
+
+        <div class="setup-grid">
+          <div class="form-group full-width">
+            <label class="form-label">
+              <span data-i18n="角色分配（你是誰 / 電腦是誰）">角色分配（你是誰 / 電腦是誰）</span>
+              <span class="form-hint" id="cfg-role-desc"></span>
+            </label>
+            <div class="pill-group" id="cfg-role-group"></div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="cfg-client-name" data-i18n="客戶稱呼">客戶稱呼</label>
+            <input type="text" id="cfg-client-name" class="input" placeholder="例如：陳總、林小姐" />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" data-i18n="客戶語氣風格">客戶語氣風格</label>
+            <div class="pill-group" id="cfg-dialect-group"></div>
+          </div>
+
+          <div class="form-group full-width">
+            <label class="form-label">
+              <span data-i18n="客戶態度類型">客戶態度類型</span>
+              <span class="form-hint" id="cfg-attitude-desc"></span>
+            </label>
+            <div class="pill-group" id="cfg-attitude-group"></div>
+          </div>
+
+          <div class="form-group full-width">
+            <label class="form-label">
+              <span data-i18n="客戶興趣程度">客戶興趣程度</span>
+              <span class="form-hint" id="cfg-interest-desc"></span>
+            </label>
+            <div class="pill-group" id="cfg-interest-group"></div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="cfg-background" data-i18n="工作與家庭背景">工作與家庭背景</label>
+            <select id="cfg-background" class="select"></select>
+            <div class="custom-bg-saved-bar hidden" id="custom-bg-saved-bar">
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-edit-custom-bg" data-i18n="✏️ 編輯此背景">✏️ 編輯此背景</button>
+              <button type="button" class="btn btn-sm btn-danger-ghost" id="btn-delete-custom-bg" data-i18n="🗑 刪除">🗑 刪除</button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="cfg-primary-module" data-i18n="感興趣的主產品／議題">感興趣的主產品／議題</label>
+            <select id="cfg-primary-module" class="select"></select>
+          </div>
+
+          <div class="form-group full-width hidden" id="custom-bg-panel">
+            <div class="custom-bg-card">
+              <div class="custom-bg-head">
+                <div>
+                  <h3 class="custom-bg-title" id="custom-bg-panel-title" data-i18n="自訂客戶背景設定">自訂客戶背景設定</h3>
+                  <p class="custom-bg-sub" data-i18n="填寫後會同步套用到離線模擬、AI 輪流對話、真人即時通話與評分報告">填寫後會同步套用到離線模擬、AI 輪流對話、真人即時通話與評分報告</p>
+                </div>
+                <span class="chip gold" data-i18n="臨時使用或儲存為常用選項">臨時使用或儲存為常用選項</span>
+              </div>
+
+              <div class="custom-bg-grid">
+                <div class="form-group">
+                  <label class="form-label" for="cbg-label" data-i18n="背景名稱／職業身份 *">背景名稱／職業身份 *</label>
+                  <input type="text" id="cbg-label" class="input" placeholder="例如：跨境電商老闆、診所院長" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="cbg-age" data-i18n="年齡（選填）">年齡（選填）</label>
+                  <input type="number" id="cbg-age" class="input" min="18" max="90" placeholder="例如：42" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="cbg-family" data-i18n="家庭狀況">家庭狀況</label>
+                  <input type="text" id="cbg-family" class="input" placeholder="例如：已婚，兩個孩子讀國際學校" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="cbg-assets" data-i18n="資產與預算狀況">資產與預算狀況</label>
+                  <input type="text" id="cbg-assets" class="input" placeholder="例如：年收入 200 萬，手上有 300 萬閒置資金" />
+                </div>
+                <div class="form-group full-width">
+                  <label class="form-label" for="cbg-pain" data-i18n="核心痛點與主要顧慮">核心痛點與主要顧慮</label>
+                  <textarea id="cbg-pain" class="textarea" rows="2" placeholder="例如：擔心企業債務隔離、怕分紅不保證、想對比銀行定存"></textarea>
+                </div>
+              </div>
+
+              <details class="custom-bg-advanced" id="cbg-advanced">
+                <summary data-i18n="進階實戰條件（選填：健康核保、競品對比、身份資金、預設稱呼與性別）">進階實戰條件（選填：健康核保、競品對比、身份資金、預設稱呼與性別）</summary>
+                <div class="custom-bg-grid" style="margin-top: 12px;">
+                  <div class="form-group">
+                    <label class="form-label" for="cbg-health" data-i18n="健康與核保狀況">健康與核保狀況</label>
+                    <input type="text" id="cbg-health" class="input" placeholder="例如：體檢有輕微甲狀腺結節／高血壓／完全健康" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="cbg-cover" data-i18n="現有保障／正在比較的競品">現有保障／正在比較的競品</label>
+                    <input type="text" id="cbg-cover" class="input" placeholder="例如：已有內地社保，正比較友邦、保誠與銀行 4% 定存" />
+                  </div>
+                  <div class="form-group full-width">
+                    <label class="form-label" for="cbg-residency" data-i18n="資金與身份背景">資金與身份背景</label>
+                    <input type="text" id="cbg-residency" class="input" placeholder="例如：內地居民需赴港簽單／香港高才／已有香港戶口" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="cbg-default-name" data-i18n="預設稱呼">預設稱呼</label>
+                    <input type="text" id="cbg-default-name" class="input" placeholder="例如：劉總、劉太" />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="cbg-gender" data-i18n="預設性別（連動頭像與男／女聲）">預設性別（連動頭像與男／女聲）</label>
+                    <select id="cbg-gender" class="select">
+                      <option value="m" data-i18n="男性（連動男聲）">男性（連動男聲）</option>
+                      <option value="f" data-i18n="女性（連動女聲）">女性（連動女聲）</option>
+                    </select>
+                  </div>
+                </div>
+              </details>
+
+              <div class="custom-bg-actions">
+                <span class="custom-bg-hint" data-i18n="不儲存也可直接點下方「進入模擬對話室」臨時套用">不儲存也可直接點下方「進入模擬對話室」臨時套用</span>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm btn-secondary hidden" id="btn-cancel-edit-custom-bg" data-i18n="取消編輯">取消編輯</button>
+                  <button type="button" class="btn btn-sm btn-gold" id="btn-save-custom-bg" data-i18n="💾 儲存為可重用背景選項">💾 儲存為可重用背景選項</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="cfg-secondary-module">
+              <span data-i18n="額外搭配異議模組（選填）">額外搭配異議模組（選填）</span>
+            </label>
+            <select id="cfg-secondary-module" class="select"></select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">
+              <span data-i18n="練習模式">練習模式</span>
+              <span class="form-hint" data-i18n="自然自由對話・不限輪數">自然自由對話・不限輪數</span>
+            </label>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <div class="pill-group" id="cfg-mode-group"></div>
+            </div>
+          </div>
+
+          <div class="form-group full-width">
+            <label class="form-label">
+              <span data-i18n="選擇客戶真人形象（支援口型同步與表情）">選擇客戶真人形象（支援口型同步與表情）</span>
+              <span class="form-hint" id="cfg-avatar-desc"></span>
+            </label>
+            <div class="avatar-picker-grid" id="cfg-avatar-grid"></div>
+          </div>
+
+          <div class="form-group full-width">
+            <label class="form-label" for="cfg-background-note">
+              <span data-i18n="補充背景細節（選填）">補充背景細節（選填）</span>
+              <span class="form-hint" data-i18n="例如：剛看到關店新聞、有甲狀腺結節、想比較銀行定存">例如：剛看到關店新聞、有甲狀腺結節、想比較銀行定存</span>
+            </label>
+            <textarea id="cfg-background-note" class="textarea" rows="2"></textarea>
+          </div>
+        </div>
+
+        <div class="setup-actions">
+          <button type="button" class="btn btn-secondary" id="btn-save-custom-preset" data-i18n="儲存為我的預設">儲存為我的預設</button>
+          <button type="button" class="btn btn-primary btn-lg" id="btn-start-session" data-i18n="進入模擬對話室">進入模擬對話室</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== View 2: Chat ==================== -->
+    <section id="view-chat" class="hidden">
+      <div class="chat-layout">
+        <aside class="chat-sidebar">
+          <div class="card avatar-stage-card" id="avatar-stage-card">
+            <div class="avatar-viewport">
+              <canvas id="client-avatar-canvas" class="avatar-canvas"></canvas>
+              <div class="avatar-hud-top">
+                <span class="avatar-live-pill" id="avatar-status-pill"></span>
+                <span class="chip" id="avatar-mood-pill"></span>
+              </div>
+              <div class="avatar-hud-bottom">
+                <div style="min-width:0;">
+                  <div class="avatar-hud-name" id="avatar-hud-name"></div>
+                  <div class="avatar-hud-sub" id="avatar-hud-sub"></div>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                  <span class="avatar-wave" id="avatar-wave"><span></span><span></span><span></span><span></span></span>
+                  <button type="button" class="avatar-switch-btn" id="btn-toggle-avatar-drawer" data-i18n="切換形象">切換形象</button>
+                </div>
+              </div>
+            </div>
+            <div class="avatar-quick-drawer hidden" id="avatar-quick-drawer"></div>
+          </div>
+
+          <div class="card persona-card" id="chat-persona-card"></div>
+
+          <div class="feeling-card hidden" id="chat-feeling-card"></div>
+
+          <div class="hint-card hidden" id="chat-hint-card">
+            <div class="hint-card-title">
+              <span data-i18n="話術錦囊提示（訓練模式）">話術錦囊提示（訓練模式）</span>
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-toggle-hint" data-i18n="查看提示">查看提示</button>
+            </div>
+            <div class="hint-body hidden" id="chat-hint-body"></div>
+          </div>
+
+          <div class="card cases-ref-card hidden" id="chat-cases-card"></div>
+
+          <div class="sidebar-actions">
+            <button type="button" class="btn btn-gold" id="btn-finish-chat" data-i18n="結束對話並立即評分">結束對話並立即評分</button>
+            <button type="button" class="btn btn-secondary" id="btn-back-setup" data-i18n="返回課前設定">返回課前設定</button>
+          </div>
+        </aside>
+
+        <div class="card chat-panel">
+          <div class="chat-topbar">
+            <div>
+              <div class="chat-topbar-title" id="chat-topic-title"></div>
+              <div class="persona-sub" id="chat-engine-subtitle"></div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm role-switch-btn" id="btn-switch-role" title="點擊切換你與電腦的角色"></button>
+              <button type="button" class="btn btn-sm live-call-btn" id="btn-live-call" data-i18n="📞 真人即時通話">📞 真人即時通話</button>
+              <select id="client-voice-select" class="client-voice-select" aria-label="Client voice selection" title="選擇客戶人聲"></select>
+              <button type="button" class="btn btn-sm btn-secondary tts-toggle-btn" id="btn-toggle-tts" data-i18n="🔊 客戶朗讀">🔊 客戶朗讀</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-test-audio" data-i18n="🔊 測試聲音">🔊 測試聲音</button>
+              <span class="chip crimson" id="chat-turn-badge"></span>
+            </div>
+          </div>
+
+          <div class="chat-messages" id="chat-messages"></div>
+
+          <div class="chat-complete-bar hidden" id="chat-complete-bar">
+            <strong id="chat-complete-text" style="color: var(--hf-emerald);"></strong>
+            <button type="button" class="btn btn-primary" id="btn-view-report-now" data-i18n="查看完整評分報告">查看完整評分報告</button>
+          </div>
+
+          <div class="live-call-bar hidden" id="live-call-bar"></div>
+
+          <div class="voice-status-bar hidden" id="voice-status-bar"></div>
+
+          <div class="chat-input-toolbar" id="chat-input-toolbar">
+            <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+              <label class="autosend-toggle">
+                <input type="checkbox" id="chk-auto-send-voice" checked />
+                <span data-i18n="語音說完自動發送">語音說完自動發送</span>
+              </label>
+              <label class="autosend-toggle">
+                <input type="checkbox" id="chk-hands-free" />
+                <span data-i18n="免按鍵連續對談（自動偵測說完停頓）">免按鍵連續對談（自動偵測說完停頓）</span>
+              </label>
+            </div>
+            <span class="persona-sub" id="voice-cap-badge"></span>
+          </div>
+
+          <div class="chat-input-area" id="chat-input-area">
+            <div class="voice-control-group">
+              <button type="button" class="voice-btn" id="btn-voice-input" title="語音輸入">🎤</button>
+              <select id="voice-lang-select" class="voice-lang-select" aria-label="Voice input language" title="語音輸入語言">
+                <option value="zh-HK">粵</option>
+                <option value="zh-CN">普</option>
+                <option value="zh-TW">國</option>
+              </select>
+            </div>
+            <textarea id="chat-input" class="chat-textarea" rows="2"></textarea>
+            <button type="button" class="btn btn-primary" id="btn-send-msg" data-i18n="發送">發送</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== View 3: Report ==================== -->
+    <section id="view-report" class="hidden"></section>
+
+    <!-- ==================== View 4: Shared Case Library ==================== -->
+    <section id="view-cases" class="hidden"></section>
+
+    <!-- ==================== View 5: History ==================== -->
+    <section id="view-history" class="hidden"></section>
+  </main>
+
+  <!-- ==================== AI Settings Modal ==================== -->
+  <div class="modal-backdrop hidden" id="ai-modal">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-modal-title">
+      <div class="modal-head">
+        <h3 id="ai-modal-title" data-i18n="對話與評分引擎設定">對話與評分引擎設定</h3>
+        <button type="button" class="modal-close" id="btn-close-ai-modal" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="radio-card-list" id="ai-provider-list">
+          <label class="radio-card" data-provider="offline">
+            <input type="radio" name="ai-provider" value="offline" />
+            <div>
+              <strong data-i18n="免 API Key 離線實戰模式（預設）">免 API Key 離線實戰模式（預設）</strong>
+              <div class="persona-sub" data-i18n="內建 54 頁手冊知識庫與多維度語意評分，打開即用、穩定零成本。">內建 54 頁手冊知識庫與多維度語意評分，打開即用、穩定零成本。</div>
+            </div>
+          </label>
+          <label class="radio-card" data-provider="gemini">
+            <input type="radio" name="ai-provider" value="gemini" />
+            <div>
+              <strong data-i18n="Google Gemini API（真 AI 自由攻防）">Google Gemini API（真 AI 自由攻防）</strong>
+              <div class="persona-sub" data-i18n="客戶回應與逐句深度點評由大模型即時生成，失敗時自動回退離線引擎。">客戶回應與逐句深度點評由大模型即時生成，失敗時自動回退離線引擎。</div>
+            </div>
+          </label>
+          <label class="radio-card" data-provider="openai">
+            <input type="radio" name="ai-provider" value="openai" />
+            <div>
+              <strong data-i18n="OpenAI 相容 API（支援自訂端點）">OpenAI 相容 API（支援自訂端點）</strong>
+              <div class="persona-sub" data-i18n="支援 OpenAI 或任何允許瀏覽器跨域連線的相容端點。">支援 OpenAI 或任何允許瀏覽器跨域連線的相容端點。</div>
+            </div>
+          </label>
+        </div>
+
+        <div id="ai-fields-wrap" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="form-group">
+            <label class="form-label" for="ai-api-key" data-i18n="API Key（僅存於本機瀏覽器）">API Key（僅存於本機瀏覽器）</label>
+            <input type="password" id="ai-api-key" class="input" placeholder="AIza... / sk-..." />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="ai-model" data-i18n="模型名稱">模型名稱</label>
+            <input type="text" id="ai-model" class="input" />
+          </div>
+          <div class="form-group hidden" id="ai-baseurl-group">
+            <label class="form-label" for="ai-base-url" data-i18n="Base URL（OpenAI 相容）">Base URL（OpenAI 相容）</label>
+            <input type="text" id="ai-base-url" class="input" placeholder="https://api.openai.com/v1" />
+          </div>
+        </div>
+
+        <div class="privacy-note" data-i18n="隱私說明：你的 API Key 與練習紀錄僅儲存在這台電腦的瀏覽器本機（localStorage），絕不會上傳至任何第三方中介伺服器。">隱私說明：你的 API Key 與練習紀錄僅儲存在這台電腦的瀏覽器本機（localStorage），絕不會上傳至任何第三方中介伺服器。</div>
+        <div id="ai-test-result" class="hidden" style="font-size:13px; padding:8px 12px; border-radius:8px;"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" id="btn-test-ai" data-i18n="測試連線">測試連線</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-secondary" id="btn-cancel-ai-modal" data-i18n="取消">取消</button>
+          <button type="button" class="btn btn-primary" id="btn-save-ai" data-i18n="儲存設定">儲存設定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="app-toast"></div>
+
+  <!-- Classic script loading (works directly via file:// with zero build step!) -->
+  <script src="data/i18n.js?v=24"></script>
+  <script src="data/presets.js?v=24"></script>
+  <script src="data/avatars.js?v=24"></script>
+  <script src="data/knowledge.js?v=24"></script>
+  <script src="data/knowledge_ext.js?v=24"></script>
+  <script src="data/cases.js?v=24"></script>
+  <script src="engine/offline.js?v=24"></script>
+  <script src="engine/ai.js?v=24"></script>
+  <script src="engine/voice.js?v=24"></script>
+  <script src="engine/live.js?v=24"></script>
+  <script src="engine/avatar.js?v=24"></script>
+  <script src="app.js?v=24"></script>
+</body>
+</html>
