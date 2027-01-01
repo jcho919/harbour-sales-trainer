@@ -21,7 +21,7 @@ warnings.filterwarnings('ignore', category=RuntimeWarning)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CASES_FILE = os.path.join(BASE_DIR, 'data', 'shared_cases.json')
-APP_VERSION = '29'
+APP_VERSION = '30'
 _cases_lock = threading.Lock()
 ALLOWED_STT_EXTS = {'.mp3', '.m4a', '.wav', '.webm', '.ogg', '.mp4', '.aac', '.flac'}
 
@@ -614,14 +614,18 @@ def _start_qwen_ws_relay(base_port):
             print('[QwenRelay] Connected upstream host=%s' % (urlparse(target_url).hostname or ''), flush=True)
 
             async def _pump(src, dst):
-                async for msg in src:
-                    await dst.send(msg)
+                try:
+                    async for msg in src:
+                        await dst.send(msg)
+                except Exception:
+                    pass
 
             t1 = asyncio.create_task(_pump(client_ws, upstream))
             t2 = asyncio.create_task(_pump(upstream, client_ws))
             done, pending = await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
             for task in pending:
                 task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
         except Exception as exc:
             try:
                 await client_ws.send(json.dumps({'type': 'proxy.error', 'message': str(exc)[:180]}))

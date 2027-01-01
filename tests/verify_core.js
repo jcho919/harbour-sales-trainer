@@ -881,6 +881,8 @@ assert(v28Leaks.length === 0, 'v28 Qwen Audio 4 Live UI strings convert cleanly 
 assert(NS.AIEngine.getQwenBaseUrl('intl', 'ws-test123') === 'https://ws-test123.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1', 'Qwen intl workspace HTTP URL ok');
 assert(NS.AIEngine.getQwenBaseUrl('hk', 'ws-test123') === 'https://ws-test123.cn-hongkong.maas.aliyuncs.com/compatible-mode/v1', 'Qwen hk workspace HTTP URL ok');
 assert(NS.LiveEngine.buildQwenLiveWsUrl({ qwenRegion: 'hk', qwenLiveModel: 'qwen-audio-4-live', qwenWorkspaceId: 'ws-test123' }) === 'wss://ws-test123.cn-hongkong.maas.aliyuncs.com/api-ws/v1/live?model=qwen-audio-4-live', 'Qwen hk workspace WS URL ok');
+assert(NS.LiveEngine.getQwenAudioAppendType('wss://ws-x.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/live?model=qwen-audio-4-live') === 'session.input_audio.append', 'Qwen /api-ws/v1/live uses session.input_audio.append');
+assert(NS.LiveEngine.getQwenAudioAppendType('wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-4-live') === 'input_audio_buffer.append', 'Qwen /api-ws/v1/realtime uses input_audio_buffer.append');
 var v29Copy = [
   '對話／評分文字模型（建議 qwen-plus）',
   '中國香港 (cn-hongkong)',

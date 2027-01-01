@@ -39,6 +39,12 @@
     return 'wss://' + stdHost + '/api-ws/v1/realtime?model=' + encodeURIComponent(model);
   }
 
+  function getQwenAudioAppendType(wsUrl) {
+    return String(wsUrl || '').indexOf('/api-ws/v1/live') !== -1
+      ? 'session.input_audio.append'
+      : 'input_audio_buffer.append';
+  }
+
   function buildQwenSessionUpdatePayload(session, options) {
     var opts = options || {};
     var cfg = (session && session.config) || {};
@@ -458,6 +464,7 @@
 
     var active = false;
     var activeProvider = 'gemini';
+    var qwenAudioAppendType = 'session.input_audio.append';
     var manualStop = false;
     var setupDone = false;
     var muted = false;
@@ -707,7 +714,7 @@
         try {
           if (activeProvider === 'qwen') {
             ws.send(JSON.stringify({
-              type: 'input_audio_buffer.append',
+              type: qwenAudioAppendType,
               audio: b64
             }));
           } else {
@@ -972,6 +979,7 @@
           return;
         }
         var targetWsUrl = buildQwenLiveWsUrl(settings);
+        qwenAudioAppendType = getQwenAudioAppendType(targetWsUrl);
         currentModel = settings.qwenLiveModel || 'qwen-audio-4-live';
         emitState('connecting', currentModel);
         try {
@@ -1013,8 +1021,16 @@
             return;
           }
           if (evType === 'proxy.error' || evType === 'error') {
-            var msg = (data.message || (data.error && data.error.message) || 'Qwen Live 連線錯誤');
-            if (opts.onError) opts.onError('Qwen Audio 4 Live 錯誤：' + String(msg).slice(0, 120));
+            var msg = String(data.message || (data.error && data.error.message) || 'Qwen Live 連線錯誤');
+            if (/Unsupported value 'input_audio_buffer\.append'/i.test(msg)) {
+              qwenAudioAppendType = 'session.input_audio.append';
+              return;
+            }
+            if (/Unsupported value 'session\.input_audio\.append'/i.test(msg)) {
+              qwenAudioAppendType = 'input_audio_buffer.append';
+              return;
+            }
+            if (opts.onError) opts.onError('Qwen Audio 4 Live 錯誤：' + msg.slice(0, 140));
             return;
           }
           if (evType === 'session.created' || evType === 'session.updated') {
@@ -1025,13 +1041,13 @@
             }
             return;
           }
-          if (evType === 'input_audio_buffer.speech_started') {
+          if (evType === 'input_audio_buffer.speech_started' || evType === 'session.input_audio.speech_started' || evType === 'session.interrupted') {
             flushPlayback();
             finalizePendingClient();
             emitState('listening');
             return;
           }
-          if (evType === 'session.output_audio.delta' || evType === 'response.audio.delta') {
+          if (evType === 'session.output_audio.delta' || evType === 'response.audio.delta' || evType === 'response.output_audio.delta') {
             var b64Audio = data.delta || data.audio || '';
             if (b64Audio) schedulePcmChunk(b64Audio, 24000);
             return;
@@ -1044,15 +1060,20 @@
             }
             return;
           }
-          if (evType === 'conversation.item.input_audio_transcription.completed') {
-            var fullIn = sanitizeLiveTranscript(data.transcript || '');
+          if (evType === 'conversation.item.input_audio_transcription.completed' || evType === 'session.input_transcript.completed') {
+            var fullIn = sanitizeLiveTranscript(data.transcript || data.text || '');
             if (fullIn) {
               curUserText = fullIn;
               finalizePendingUser();
             }
             return;
           }
-          if (evType === 'session.output_transcript.delta' || evType === 'response.audio_transcript.delta' || evType === 'response.text.delta') {
+          if (
+            evType === 'session.output_transcript.delta' ||
+            evType === 'response.audio_transcript.delta' ||
+            evType === 'response.output_audio_transcript.delta' ||
+            evType === 'response.text.delta'
+          ) {
             var outDelta = sanitizeLiveTranscript(data.delta || data.text || '');
             if (outDelta) {
               finalizePendingUser();
@@ -1061,7 +1082,7 @@
             }
             return;
           }
-          if (evType === 'response.done' || evType === 'session.output_audio.done') {
+          if (evType === 'session.output_transcript.done' || evType === 'response.done' || evType === 'session.output_audio.done' || evType === 'session.response.done') {
             finalizePendingUser();
             finalizePendingClient();
             if (scheduledSources.length === 0) emitState('listening');
@@ -1172,6 +1193,7 @@
     resolveVoiceName: resolveVoiceName,
     resolveQwenVoice: resolveQwenVoice,
     buildQwenLiveWsUrl: buildQwenLiveWsUrl,
+    getQwenAudioAppendType: getQwenAudioAppendType,
     buildQwenSessionUpdatePayload: buildQwenSessionUpdatePayload,
     downsampleTo16kPcm16: downsampleTo16kPcm16,
     int16ToBase64: int16ToBase64,
