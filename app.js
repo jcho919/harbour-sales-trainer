@@ -15,7 +15,7 @@
   var AuthGate = NS.AuthGate;
 
   var HISTORY_KEY = 'hf_trainer_history';
-  var APP_VERSION = '28';
+  var APP_VERSION = '29';
 
   var initConfig = JSON.parse(JSON.stringify(Presets.QUICK_PRESETS[0].config));
   if (Avatars && !initConfig.avatarId) {
@@ -2435,7 +2435,7 @@
     $('ai-api-key').value = settings.apiKey || '';
     $('ai-model').value = settings.model || 'gemini-flash-latest';
     $('ai-base-url').value = settings.baseUrl || 'https://api.openai.com/v1';
-    if ($('ai-qwen-region')) $('ai-qwen-region').value = settings.qwenRegion === 'cn' ? 'cn' : 'intl';
+    if ($('ai-qwen-region')) $('ai-qwen-region').value = (settings.qwenRegion === 'cn' || settings.qwenRegion === 'hk') ? settings.qwenRegion : 'intl';
     if ($('ai-qwen-live-model')) $('ai-qwen-live-model').value = settings.qwenLiveModel || 'qwen-audio-4-live';
     if ($('ai-qwen-workspace')) $('ai-qwen-workspace').value = settings.qwenWorkspaceId || '';
     if ($('ai-qwen-voice')) $('ai-qwen-voice').value = settings.qwenVoice || 'auto';
@@ -2464,13 +2464,18 @@
     fieldsWrap.classList.toggle('hidden', provider === 'offline');
     $('ai-baseurl-group').classList.toggle('hidden', provider !== 'openai');
     if ($('ai-qwen-group')) $('ai-qwen-group').classList.toggle('hidden', provider !== 'qwen');
-    if (provider === 'gemini' && ($('ai-model').value === '' || $('ai-model').value === 'gpt-4o-mini' || $('ai-model').value === 'qwen-plus')) {
+    var modelLbl = $('ai-model-label');
+    if (modelLbl) {
+      modelLbl.textContent = provider === 'qwen' ? T('對話／評分文字模型（建議 qwen-plus）') : T('模型名稱');
+    }
+    var curModel = String($('ai-model').value || '').trim();
+    if (provider === 'gemini' && (!curModel || /^(qwen|gpt|o1|o3|claude)/i.test(curModel))) {
       $('ai-model').value = 'gemini-2.5-flash';
     }
-    if (provider === 'qwen' && ($('ai-model').value === '' || $('ai-model').value === 'gemini-2.5-flash' || $('ai-model').value === 'gemini-flash-latest' || $('ai-model').value === 'gpt-4o-mini')) {
+    if (provider === 'qwen' && (!curModel || /^(gemini|gpt|o1|o3|claude)/i.test(curModel) || /audio-4-live|realtime/i.test(curModel))) {
       $('ai-model').value = 'qwen-plus';
     }
-    if (provider === 'openai' && ($('ai-model').value === '' || $('ai-model').value === 'gemini-2.5-flash' || $('ai-model').value === 'qwen-plus')) {
+    if (provider === 'openai' && (!curModel || /^(gemini|qwen)/i.test(curModel))) {
       $('ai-model').value = 'gpt-4o-mini';
     }
   }

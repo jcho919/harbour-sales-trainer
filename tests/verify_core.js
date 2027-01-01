@@ -877,6 +877,23 @@ for (var v28i = 0; v28i < v28Simp.length; v28i++) {
 }
 assert(v28Leaks.length === 0, 'v28 Qwen Audio 4 Live UI strings convert cleanly to Simplified (leaked: ' + v28Leaks.join('') + ')');
 
+// 28. v29 Qwen workspace-dedicated HTTP endpoint, HK region & label i18n check
+assert(NS.AIEngine.getQwenBaseUrl('intl', 'ws-test123') === 'https://ws-test123.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1', 'Qwen intl workspace HTTP URL ok');
+assert(NS.AIEngine.getQwenBaseUrl('hk', 'ws-test123') === 'https://ws-test123.cn-hongkong.maas.aliyuncs.com/compatible-mode/v1', 'Qwen hk workspace HTTP URL ok');
+assert(NS.LiveEngine.buildQwenLiveWsUrl({ qwenRegion: 'hk', qwenLiveModel: 'qwen-audio-4-live', qwenWorkspaceId: 'ws-test123' }) === 'wss://ws-test123.cn-hongkong.maas.aliyuncs.com/api-ws/v1/live?model=qwen-audio-4-live', 'Qwen hk workspace WS URL ok');
+var v29Copy = [
+  '對話／評分文字模型（建議 qwen-plus）',
+  '中國香港 (cn-hongkong)',
+  '請將上方「對話／評分文字模型」改為 qwen-plus 或 qwen-turbo（即時語音模型 qwen-audio-4-live 請填在下方的「即時語音模型」欄位）。'
+].join('\n');
+var v29Simp = NS.I18n.toSimp(v29Copy);
+var v29Leaks = [];
+for (var v29i = 0; v29i < v29Simp.length; v29i++) {
+  var v29c = v29Simp.charAt(v29i);
+  if (forbiddenTC.indexOf(v29c) !== -1 && v29Leaks.indexOf(v29c) === -1) v29Leaks.push(v29c);
+}
+assert(v29Leaks.length === 0, 'v29 Qwen endpoint & label strings convert cleanly to Simplified (leaked: ' + v29Leaks.join('') + ')');
+
 print('\n=== SUMMARY ===');
 print('PASSED: ' + passed + ' | FAILED: ' + failed);
 if (failed > 0) {

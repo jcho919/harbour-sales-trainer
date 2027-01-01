@@ -15,8 +15,23 @@
     qwenWsProxyUrl: ''
   };
 
-  function getQwenBaseUrl(region) {
-    return region === 'cn'
+  function getQwenRegionHost(region) {
+    if (region === 'cn') return 'cn-beijing';
+    if (region === 'hk') return 'cn-hongkong';
+    return 'ap-southeast-1';
+  }
+
+  function normalizeQwenRegion(region) {
+    return (region === 'cn' || region === 'hk') ? region : 'intl';
+  }
+
+  function getQwenBaseUrl(region, workspaceId) {
+    var r = normalizeQwenRegion(region);
+    var wsId = String(workspaceId || '').trim();
+    if (wsId) {
+      return 'https://' + encodeURIComponent(wsId) + '.' + getQwenRegionHost(r) + '.maas.aliyuncs.com/compatible-mode/v1';
+    }
+    return r === 'cn'
       ? 'https://dashscope.aliyuncs.com/compatible-mode/v1'
       : 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1';
   }
@@ -42,7 +57,7 @@
         apiKey: String(parsed.apiKey || ''),
         model: String(parsed.model || defModel),
         baseUrl: String(parsed.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, ''),
-        qwenRegion: parsed.qwenRegion === 'cn' ? 'cn' : 'intl',
+        qwenRegion: normalizeQwenRegion(parsed.qwenRegion),
         qwenWorkspaceId: String(parsed.qwenWorkspaceId || '').trim(),
         qwenLiveModel: String(parsed.qwenLiveModel || 'qwen-audio-4-live').trim() || 'qwen-audio-4-live',
         qwenVoice: String(parsed.qwenVoice || 'auto').trim() || 'auto',
@@ -61,7 +76,7 @@
       apiKey: String((next && next.apiKey) || '').trim(),
       model: String((next && next.model) || '').trim() || defModel,
       baseUrl: String((next && next.baseUrl) || 'https://api.openai.com/v1').trim().replace(/\/+$/, ''),
-      qwenRegion: (next && next.qwenRegion === 'cn') ? 'cn' : 'intl',
+      qwenRegion: normalizeQwenRegion(next && next.qwenRegion),
       qwenWorkspaceId: String((next && next.qwenWorkspaceId) || '').trim(),
       qwenLiveModel: String((next && next.qwenLiveModel) || 'qwen-audio-4-live').trim() || 'qwen-audio-4-live',
       qwenVoice: String((next && next.qwenVoice) || 'auto').trim() || 'auto',
@@ -163,28 +178,37 @@
       });
     }
 
-    // OpenAI-compatible (also handles DashScope Qwen compatible-mode endpoint)
-    var base = settings.provider === 'qwen'
-      ? getQwenBaseUrl(settings.qwenRegion)
+    // OpenAI-compatible (also handles DashScope Qwen compatible-mode & workspace-dedicated endpoint)
+    var isQwen = settings.provider === 'qwen';
+    var primaryBase = isQwen
+      ? getQwenBaseUrl(settings.qwenRegion, settings.qwenWorkspaceId)
       : (settings.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
-    var endpoint = base + '/chat/completions';
+    var fallbackBase = (isQwen && settings.qwenWorkspaceId) ? getQwenBaseUrl(settings.qwenRegion, '') : '';
     var oaiMessages = [{ role: 'system', content: systemPrompt }].concat(
       messages.map(function (m) {
         return { role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') };
       })
     );
     var oaiBody = {
-      model: settings.model || (settings.provider === 'qwen' ? 'qwen-plus' : 'gpt-4o-mini'),
+      model: settings.model || (isQwen ? 'qwen-plus' : 'gpt-4o-mini'),
       messages: oaiMessages,
       temperature: jsonMode ? 0.3 : 0.75
     };
-    return fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + settings.apiKey
-      },
-      body: JSON.stringify(oaiBody)
+    var doCompatFetch = function (baseUrl) {
+      return fetch(baseUrl + '/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + settings.apiKey
+        },
+        body: JSON.stringify(oaiBody)
+      });
+    };
+    return doCompatFetch(primaryBase).catch(function (netErr) {
+      if (fallbackBase && fallbackBase !== primaryBase) {
+        return doCompatFetch(fallbackBase);
+      }
+      throw netErr;
     }).then(function (res) {
       if (!res.ok) {
         return res.text().then(function (txt) {
@@ -212,7 +236,14 @@
         return { ok: true, message: '連線成功！模型「' + settings.model + '」已就緒。' };
       })
       .catch(function (err) {
-        return { ok: false, message: '連線失敗：' + err.message };
+        var msg = String((err && err.message) || err || '');
+        if (settings.provider === 'qwen' && /model_not_found|Model not exist|404/i.test(msg)) {
+          return {
+            ok: false,
+            message: '模型「' + (settings.model || '') + '」不存在；請將上方「對話／評分文字模型」改為 qwen-plus 或 qwen-turbo（即時語音模型 qwen-audio-4-live 請填在下方的「即時語音模型」欄位）。'
+          };
+        }
+        return { ok: false, message: '連線失敗：' + msg };
       });
   }
 

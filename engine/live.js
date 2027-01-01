@@ -29,10 +29,10 @@
   function buildQwenLiveWsUrl(settings) {
     var s = settings || {};
     var model = String(s.qwenLiveModel || 'qwen-audio-4-live').trim() || 'qwen-audio-4-live';
-    var region = s.qwenRegion === 'cn' ? 'cn' : 'intl';
+    var region = (s.qwenRegion === 'cn' || s.qwenRegion === 'hk') ? s.qwenRegion : 'intl';
     var wsId = String(s.qwenWorkspaceId || '').trim();
     if (wsId) {
-      var regionHost = region === 'cn' ? 'cn-beijing' : 'ap-southeast-1';
+      var regionHost = region === 'cn' ? 'cn-beijing' : (region === 'hk' ? 'cn-hongkong' : 'ap-southeast-1');
       return 'wss://' + encodeURIComponent(wsId) + '.' + regionHost + '.maas.aliyuncs.com/api-ws/v1/live?model=' + encodeURIComponent(model);
     }
     var stdHost = region === 'cn' ? 'dashscope.aliyuncs.com' : 'dashscope-intl.aliyuncs.com';
