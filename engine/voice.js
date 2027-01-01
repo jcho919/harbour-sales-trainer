@@ -27,7 +27,7 @@
 
   // Persistent microphone stream so permission is requested ONCE per session
   var sharedStream = null;
-  var capabilities = { localStt: false, localTts: false, neuralTts: false, whisperReady: false, appVersion: '', checked: false };
+  var capabilities = { localStt: false, localTts: false, neuralTts: false, whisperReady: false, qwenProxyReady: false, qwenProxyPort: 0, appVersion: '', checked: false };
   var capPromise = null;
   var localApiBase = '';
   var aiTtsCooldownUntil = 0;
@@ -473,6 +473,8 @@
             localTts: Boolean(data && data.localTts),
             neuralTts: Boolean(data && data.neuralTts),
             whisperReady: Boolean(data && data.whisperReady),
+            qwenProxyReady: Boolean(data && data.qwenProxyReady),
+            qwenProxyPort: Number((data && data.qwenProxyPort) || 0),
             appVersion: String((data && data.appVersion) || ''),
             checked: true
           };

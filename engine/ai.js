@@ -4,11 +4,26 @@
   var STORAGE_KEY = 'hf_trainer_ai_config';
 
   var DEFAULT_SETTINGS = {
-    provider: 'offline', // 'offline' | 'gemini' | 'openai'
+    provider: 'offline', // 'offline' | 'gemini' | 'qwen' | 'openai'
     apiKey: '',
     model: 'gemini-flash-latest',
-    baseUrl: 'https://api.openai.com/v1'
+    baseUrl: 'https://api.openai.com/v1',
+    qwenRegion: 'intl', // 'intl' (ap-southeast-1) | 'cn' (cn-beijing)
+    qwenWorkspaceId: '',
+    qwenLiveModel: 'qwen-audio-4-live',
+    qwenVoice: 'auto',
+    qwenWsProxyUrl: ''
   };
+
+  function getQwenBaseUrl(region) {
+    return region === 'cn'
+      ? 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+      : 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1';
+  }
+
+  function normalizeProvider(p) {
+    return (p === 'gemini' || p === 'qwen' || p === 'openai') ? p : 'offline';
+  }
 
   function getNS() {
     return global.SalesTrainer || {};
@@ -20,11 +35,18 @@
       var raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return Object.assign({}, DEFAULT_SETTINGS);
       var parsed = JSON.parse(raw);
+      var provider = normalizeProvider(parsed.provider);
+      var defModel = provider === 'openai' ? 'gpt-4o-mini' : (provider === 'qwen' ? 'qwen-plus' : 'gemini-flash-latest');
       return {
-        provider: parsed.provider === 'gemini' || parsed.provider === 'openai' ? parsed.provider : 'offline',
+        provider: provider,
         apiKey: String(parsed.apiKey || ''),
-        model: String(parsed.model || (parsed.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-flash-latest')),
-        baseUrl: String(parsed.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')
+        model: String(parsed.model || defModel),
+        baseUrl: String(parsed.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, ''),
+        qwenRegion: parsed.qwenRegion === 'cn' ? 'cn' : 'intl',
+        qwenWorkspaceId: String(parsed.qwenWorkspaceId || '').trim(),
+        qwenLiveModel: String(parsed.qwenLiveModel || 'qwen-audio-4-live').trim() || 'qwen-audio-4-live',
+        qwenVoice: String(parsed.qwenVoice || 'auto').trim() || 'auto',
+        qwenWsProxyUrl: String(parsed.qwenWsProxyUrl || '').trim()
       };
     } catch (e) {
       return Object.assign({}, DEFAULT_SETTINGS);
@@ -32,11 +54,18 @@
   }
 
   function saveSettings(next) {
+    var provider = normalizeProvider(next && next.provider);
+    var defModel = provider === 'openai' ? 'gpt-4o-mini' : (provider === 'qwen' ? 'qwen-plus' : 'gemini-2.5-flash');
     var clean = {
-      provider: next.provider === 'gemini' || next.provider === 'openai' ? next.provider : 'offline',
-      apiKey: String(next.apiKey || '').trim(),
-      model: String(next.model || '').trim() || (next.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash'),
-      baseUrl: String(next.baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, '')
+      provider: provider,
+      apiKey: String((next && next.apiKey) || '').trim(),
+      model: String((next && next.model) || '').trim() || defModel,
+      baseUrl: String((next && next.baseUrl) || 'https://api.openai.com/v1').trim().replace(/\/+$/, ''),
+      qwenRegion: (next && next.qwenRegion === 'cn') ? 'cn' : 'intl',
+      qwenWorkspaceId: String((next && next.qwenWorkspaceId) || '').trim(),
+      qwenLiveModel: String((next && next.qwenLiveModel) || 'qwen-audio-4-live').trim() || 'qwen-audio-4-live',
+      qwenVoice: String((next && next.qwenVoice) || 'auto').trim() || 'auto',
+      qwenWsProxyUrl: String((next && next.qwenWsProxyUrl) || '').trim()
     };
     try {
       if (typeof localStorage !== 'undefined' && localStorage) {
@@ -134,8 +163,10 @@
       });
     }
 
-    // OpenAI-compatible
-    var base = (settings.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    // OpenAI-compatible (also handles DashScope Qwen compatible-mode endpoint)
+    var base = settings.provider === 'qwen'
+      ? getQwenBaseUrl(settings.qwenRegion)
+      : (settings.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
     var endpoint = base + '/chat/completions';
     var oaiMessages = [{ role: 'system', content: systemPrompt }].concat(
       messages.map(function (m) {
@@ -143,7 +174,7 @@
       })
     );
     var oaiBody = {
-      model: settings.model || 'gpt-4o-mini',
+      model: settings.model || (settings.provider === 'qwen' ? 'qwen-plus' : 'gpt-4o-mini'),
       messages: oaiMessages,
       temperature: jsonMode ? 0.3 : 0.75
     };
@@ -859,6 +890,7 @@
   global.SalesTrainer.AIEngine = {
     getSettings: getSettings,
     saveSettings: saveSettings,
+    getQwenBaseUrl: getQwenBaseUrl,
     isAIActive: isAIActive,
     testConnection: testConnection,
     buildKnowledgeContext: buildKnowledgeContext,

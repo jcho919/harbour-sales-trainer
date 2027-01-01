@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>港灣金融・業務員模擬對話與評分練習系統</title>
-  <link rel="stylesheet" href="styles.css?v=27" />
+  <link rel="stylesheet" href="styles.css?v=28" />
 </head>
 <body class="auth-locked">
   <!-- ==================== Password Login Gate ==================== -->
@@ -494,6 +494,13 @@
               <div class="persona-sub" data-i18n="客戶回應與逐句深度點評由大模型即時生成，失敗時自動回退離線引擎。">客戶回應與逐句深度點評由大模型即時生成，失敗時自動回退離線引擎。</div>
             </div>
           </label>
+          <label class="radio-card" data-provider="qwen">
+            <input type="radio" name="ai-provider" value="qwen" />
+            <div>
+              <strong data-i18n="阿里雲 Qwen Audio 4 Live（全雙工即時語音＋對話）">阿里雲 Qwen Audio 4 Live（全雙工即時語音＋對話）</strong>
+              <div class="persona-sub" data-i18n="支援原生全雙工 qwen-audio-4-live 真人語音通話，以及通義千問對話與評分。">支援原生全雙工 qwen-audio-4-live 真人語音通話，以及通義千問對話與評分。</div>
+            </div>
+          </label>
           <label class="radio-card" data-provider="openai">
             <input type="radio" name="ai-provider" value="openai" />
             <div>
@@ -516,6 +523,37 @@
             <label class="form-label" for="ai-base-url" data-i18n="Base URL（OpenAI 相容）">Base URL（OpenAI 相容）</label>
             <input type="text" id="ai-base-url" class="input" placeholder="https://api.openai.com/v1" />
           </div>
+          <div id="ai-qwen-group" class="hidden" style="display:flex; flex-direction:column; gap:10px; padding:12px; border-radius:10px; background:#FAF3E6; border:1px solid rgba(197,155,78,0.4);">
+            <div class="form-group">
+              <label class="form-label" for="ai-qwen-region" data-i18n="區域端點">區域端點</label>
+              <select id="ai-qwen-region" class="select">
+                <option value="intl" data-i18n="新加坡國際版 (ap-southeast-1)">新加坡國際版 (ap-southeast-1)</option>
+                <option value="cn" data-i18n="中國北京 (cn-beijing)">中國北京 (cn-beijing)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ai-qwen-live-model" data-i18n="即時語音模型">即時語音模型</label>
+              <input type="text" id="ai-qwen-live-model" class="input" value="qwen-audio-4-live" placeholder="qwen-audio-4-live" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ai-qwen-workspace" data-i18n="Workspace ID（選填，Model Studio 專區域名）">Workspace ID（選填，Model Studio 專區域名）</label>
+              <input type="text" id="ai-qwen-workspace" class="input" placeholder="例如：ws-xxxxxxxx（留空則用標準 DashScope 端點）" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ai-qwen-voice" data-i18n="即時語音音色">即時語音音色</label>
+              <select id="ai-qwen-voice" class="select">
+                <option value="auto" data-i18n="自動依形象性別配對（男 Ethan / 女 zhixia）">自動依形象性別配對（男 Ethan / 女 zhixia）</option>
+                <option value="zhixia" data-i18n="zhixia（自然女聲）">zhixia（自然女聲）</option>
+                <option value="Ethan" data-i18n="Ethan（沉穩男聲）">Ethan（沉穩男聲）</option>
+                <option value="Cherry" data-i18n="Cherry（親切女聲）">Cherry（親切女聲）</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ai-qwen-proxy" data-i18n="自訂 WebSocket 中繼網址（選填）">自訂 WebSocket 中繼網址（選填）</label>
+              <input type="text" id="ai-qwen-proxy" class="input" placeholder="本地執行留空即可自動中繼；線上版可填 wss://..." />
+              <div class="persona-sub" data-i18n="瀏覽器 WebSocket 無法直接帶 Bearer 標頭，本地啟動「啟動練習.command」會自動開啟中繼。">瀏覽器 WebSocket 無法直接帶 Bearer 標頭，本地啟動「啟動練習.command」會自動開啟中繼。</div>
+            </div>
+          </div>
         </div>
 
         <div class="privacy-note" data-i18n="隱私說明：你的 API Key 與練習紀錄僅儲存在這台電腦的瀏覽器本機（localStorage），絕不會上傳至任何第三方中介伺服器。">隱私說明：你的 API Key 與練習紀錄僅儲存在這台電腦的瀏覽器本機（localStorage），絕不會上傳至任何第三方中介伺服器。</div>
@@ -534,18 +572,18 @@
   <div class="toast hidden" id="app-toast"></div>
 
   <!-- Classic script loading (works directly via file:// with zero build step!) -->
-  <script src="data/i18n.js?v=27"></script>
-  <script src="data/auth.js?v=27"></script>
-  <script src="data/presets.js?v=27"></script>
-  <script src="data/avatars.js?v=27"></script>
-  <script src="data/knowledge.js?v=27"></script>
-  <script src="data/knowledge_ext.js?v=27"></script>
-  <script src="data/cases.js?v=27"></script>
-  <script src="engine/offline.js?v=27"></script>
-  <script src="engine/ai.js?v=27"></script>
-  <script src="engine/voice.js?v=27"></script>
-  <script src="engine/live.js?v=27"></script>
-  <script src="engine/avatar.js?v=27"></script>
-  <script src="app.js?v=27"></script>
+  <script src="data/i18n.js?v=28"></script>
+  <script src="data/auth.js?v=28"></script>
+  <script src="data/presets.js?v=28"></script>
+  <script src="data/avatars.js?v=28"></script>
+  <script src="data/knowledge.js?v=28"></script>
+  <script src="data/knowledge_ext.js?v=28"></script>
+  <script src="data/cases.js?v=28"></script>
+  <script src="engine/offline.js?v=28"></script>
+  <script src="engine/ai.js?v=28"></script>
+  <script src="engine/voice.js?v=28"></script>
+  <script src="engine/live.js?v=28"></script>
+  <script src="engine/avatar.js?v=28"></script>
+  <script src="app.js?v=28"></script>
 </body>
 </html>

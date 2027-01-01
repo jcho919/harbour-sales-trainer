@@ -825,6 +825,58 @@ for (var v27i = 0; v27i < v27Simp.length; v27i++) {
 }
 assert(v27Leaks.length === 0, 'v27 4-page wizard UI strings convert cleanly to Simplified (leaked: ' + v27Leaks.join('') + ')');
 
+// 27. v28 Qwen Audio 4 Live provider, endpoints, session payload & i18n check
+assert(typeof NS.AIEngine.getQwenBaseUrl === 'function', 'AIEngine exposes getQwenBaseUrl');
+assert(NS.AIEngine.getQwenBaseUrl('intl').indexOf('dashscope-intl.aliyuncs.com') !== -1, 'Qwen intl base URL uses dashscope-intl');
+assert(NS.AIEngine.getQwenBaseUrl('cn').indexOf('dashscope.aliyuncs.com') !== -1, 'Qwen cn base URL uses dashscope');
+assert(NS.LiveEngine.QWEN_LIVE_MODELS[0] === 'qwen-audio-4-live', 'Default Qwen live model is qwen-audio-4-live');
+assert(NS.LiveEngine.resolveQwenVoice('auto', 'f', '陳總') === 'zhixia', 'resolveQwenVoice maps female gender to zhixia');
+assert(NS.LiveEngine.resolveQwenVoice('auto', 'm', '林小姐') === 'Ethan', 'resolveQwenVoice maps male gender to Ethan');
+assert(NS.LiveEngine.resolveQwenVoice('Cherry', 'm', '陳總') === 'Cherry', 'resolveQwenVoice respects explicit voice selection');
+var qUrlStd = NS.LiveEngine.buildQwenLiveWsUrl({ qwenRegion: 'intl', qwenLiveModel: 'qwen-audio-4-live', qwenWorkspaceId: '' });
+assert(qUrlStd === 'wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-4-live', 'buildQwenLiveWsUrl standard intl URL ok');
+var qUrlWs = NS.LiveEngine.buildQwenLiveWsUrl({ qwenRegion: 'cn', qwenLiveModel: 'qwen-audio-4-live', qwenWorkspaceId: 'ws-abc123' });
+assert(qUrlWs === 'wss://ws-abc123.cn-beijing.maas.aliyuncs.com/api-ws/v1/live?model=qwen-audio-4-live', 'buildQwenLiveWsUrl workspace cn URL ok');
+
+var qSession = NS.OfflineEngine.createSession({
+  clientName: '林小姐',
+  attitude: 'hesitant',
+  interest: 'medium',
+  background: 'family_mom',
+  dialect: 'hk',
+  primaryModule: 'guard168',
+  secondaryModule: '',
+  mode: 'training'
+});
+var qPayload = NS.LiveEngine.buildQwenSessionUpdatePayload(qSession, { model: 'qwen-audio-4-live', qwenVoice: 'auto', gender: 'f', uiLang: 'zh-TW' });
+assert(qPayload.type === 'session.update' && qPayload.session.model === 'qwen-audio-4-live', 'Qwen session.update uses qwen-audio-4-live');
+assert(qPayload.session.voice === 'zhixia' && qPayload.session.modalities.indexOf('audio') !== -1, 'Qwen session.update sets voice and audio modality');
+assert(qPayload.session.instructions.indexOf('林小姐') !== -1, 'Qwen session.update injects system prompt');
+
+var v28Copy = [
+  '阿里雲 Qwen Audio 4 Live（全雙工即時語音＋對話）',
+  '支援原生全雙工 qwen-audio-4-live 真人語音通話，以及通義千問對話與評分。',
+  '區域端點',
+  '新加坡國際版',
+  '中國北京',
+  '即時語音模型',
+  'Workspace ID（選填，Model Studio 專區域名）',
+  '即時語音音色',
+  '自動依形象性別配對（男 Ethan / 女 zhixia）',
+  '自然女聲',
+  '沉穩男聲',
+  '親切女聲',
+  '自訂 WebSocket 中繼網址（選填）',
+  '瀏覽器 WebSocket 無法直接帶 Bearer 標頭，本地啟動「啟動練習.command」會自動開啟中繼。'
+].join('\n');
+var v28Simp = NS.I18n.toSimp(v28Copy);
+var v28Leaks = [];
+for (var v28i = 0; v28i < v28Simp.length; v28i++) {
+  var v28c = v28Simp.charAt(v28i);
+  if (forbiddenTC.indexOf(v28c) !== -1 && v28Leaks.indexOf(v28c) === -1) v28Leaks.push(v28c);
+}
+assert(v28Leaks.length === 0, 'v28 Qwen Audio 4 Live UI strings convert cleanly to Simplified (leaked: ' + v28Leaks.join('') + ')');
+
 print('\n=== SUMMARY ===');
 print('PASSED: ' + passed + ' | FAILED: ' + failed);
 if (failed > 0) {

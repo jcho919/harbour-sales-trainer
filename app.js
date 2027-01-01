@@ -15,7 +15,7 @@
   var AuthGate = NS.AuthGate;
 
   var HISTORY_KEY = 'hf_trainer_history';
-  var APP_VERSION = '27';
+  var APP_VERSION = '28';
 
   var initConfig = JSON.parse(JSON.stringify(Presets.QUICK_PRESETS[0].config));
   if (Avatars && !initConfig.avatarId) {
@@ -186,7 +186,9 @@
     var label = $('engine-status-text');
     if (active) {
       dot.classList.add('ai');
-      label.textContent = settings.provider === 'gemini' ? T('Gemini AI 模式') : T('AI API 模式');
+      label.textContent = settings.provider === 'gemini'
+        ? T('Gemini AI 模式')
+        : (settings.provider === 'qwen' ? T('Qwen Audio 4 Live') : T('AI API 模式'));
     } else {
       dot.classList.remove('ai');
       label.textContent = T('離線模式');
@@ -2433,6 +2435,11 @@
     $('ai-api-key').value = settings.apiKey || '';
     $('ai-model').value = settings.model || 'gemini-flash-latest';
     $('ai-base-url').value = settings.baseUrl || 'https://api.openai.com/v1';
+    if ($('ai-qwen-region')) $('ai-qwen-region').value = settings.qwenRegion === 'cn' ? 'cn' : 'intl';
+    if ($('ai-qwen-live-model')) $('ai-qwen-live-model').value = settings.qwenLiveModel || 'qwen-audio-4-live';
+    if ($('ai-qwen-workspace')) $('ai-qwen-workspace').value = settings.qwenWorkspaceId || '';
+    if ($('ai-qwen-voice')) $('ai-qwen-voice').value = settings.qwenVoice || 'auto';
+    if ($('ai-qwen-proxy')) $('ai-qwen-proxy').value = settings.qwenWsProxyUrl || '';
     $('ai-test-result').classList.add('hidden');
     syncAIModalFields();
     $('ai-modal').classList.remove('hidden');
@@ -2456,10 +2463,14 @@
     var fieldsWrap = $('ai-fields-wrap');
     fieldsWrap.classList.toggle('hidden', provider === 'offline');
     $('ai-baseurl-group').classList.toggle('hidden', provider !== 'openai');
-    if (provider === 'gemini' && ($('ai-model').value === '' || $('ai-model').value === 'gpt-4o-mini')) {
+    if ($('ai-qwen-group')) $('ai-qwen-group').classList.toggle('hidden', provider !== 'qwen');
+    if (provider === 'gemini' && ($('ai-model').value === '' || $('ai-model').value === 'gpt-4o-mini' || $('ai-model').value === 'qwen-plus')) {
       $('ai-model').value = 'gemini-2.5-flash';
     }
-    if (provider === 'openai' && ($('ai-model').value === '' || $('ai-model').value === 'gemini-2.5-flash')) {
+    if (provider === 'qwen' && ($('ai-model').value === '' || $('ai-model').value === 'gemini-2.5-flash' || $('ai-model').value === 'gemini-flash-latest' || $('ai-model').value === 'gpt-4o-mini')) {
+      $('ai-model').value = 'qwen-plus';
+    }
+    if (provider === 'openai' && ($('ai-model').value === '' || $('ai-model').value === 'gemini-2.5-flash' || $('ai-model').value === 'qwen-plus')) {
       $('ai-model').value = 'gpt-4o-mini';
     }
   }
@@ -2614,7 +2625,7 @@
       return;
     }
     if (!LiveEngine || !LiveEngine.isSupported || !LiveEngine.isSupported()) {
-      showToast('請先在右上角填入 Gemini API Key 以啟用零延遲真人通話（或選擇「輪流語音／文字對話」）');
+      showToast('請先在右上角填入 Gemini 或阿里雲 Qwen API Key 以啟用零延遲真人通話（或選擇「輪流語音／文字對話」）');
       openAIModal();
       return;
     }
@@ -3520,7 +3531,12 @@
         provider: getSelectedProviderInModal(),
         apiKey: $('ai-api-key').value.trim(),
         model: $('ai-model').value.trim(),
-        baseUrl: $('ai-base-url').value.trim()
+        baseUrl: $('ai-base-url').value.trim(),
+        qwenRegion: $('ai-qwen-region') ? $('ai-qwen-region').value : 'intl',
+        qwenLiveModel: $('ai-qwen-live-model') ? $('ai-qwen-live-model').value.trim() : 'qwen-audio-4-live',
+        qwenWorkspaceId: $('ai-qwen-workspace') ? $('ai-qwen-workspace').value.trim() : '',
+        qwenVoice: $('ai-qwen-voice') ? $('ai-qwen-voice').value : 'auto',
+        qwenWsProxyUrl: $('ai-qwen-proxy') ? $('ai-qwen-proxy').value.trim() : ''
       };
       var resBox = $('ai-test-result');
       resBox.classList.remove('hidden');
@@ -3538,7 +3554,12 @@
         provider: getSelectedProviderInModal(),
         apiKey: $('ai-api-key').value.trim(),
         model: $('ai-model').value.trim(),
-        baseUrl: $('ai-base-url').value.trim()
+        baseUrl: $('ai-base-url').value.trim(),
+        qwenRegion: $('ai-qwen-region') ? $('ai-qwen-region').value : 'intl',
+        qwenLiveModel: $('ai-qwen-live-model') ? $('ai-qwen-live-model').value.trim() : 'qwen-audio-4-live',
+        qwenWorkspaceId: $('ai-qwen-workspace') ? $('ai-qwen-workspace').value.trim() : '',
+        qwenVoice: $('ai-qwen-voice') ? $('ai-qwen-voice').value : 'auto',
+        qwenWsProxyUrl: $('ai-qwen-proxy') ? $('ai-qwen-proxy').value.trim() : ''
       });
       updateEngineBadge();
       if (state.session && !state.session.isComplete) {

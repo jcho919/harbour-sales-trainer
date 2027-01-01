@@ -21,9 +21,18 @@ warnings.filterwarnings('ignore', category=RuntimeWarning)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CASES_FILE = os.path.join(BASE_DIR, 'data', 'shared_cases.json')
-APP_VERSION = '27'
+APP_VERSION = '28'
 _cases_lock = threading.Lock()
 ALLOWED_STT_EXTS = {'.mp3', '.m4a', '.wav', '.webm', '.ogg', '.mp4', '.aac', '.flac'}
+
+# Optional local WebSocket Auth Relay for Alibaba Cloud Qwen Audio 4 Live
+_qwen_proxy_ready = False
+_qwen_proxy_port = 0
+try:
+    import websockets  # noqa: F401
+    _websockets_available = True
+except Exception:
+    _websockets_available = False
 
 # Detect macOS fallback TTS
 LOCAL_TTS_AVAILABLE = shutil.which('say') is not None
@@ -294,6 +303,8 @@ class TrainerHandler(SimpleHTTPRequestHandler):
                 'whisperReady': _whisper_ready,
                 'localTts': EDGE_TTS_AVAILABLE,
                 'neuralTts': EDGE_TTS_AVAILABLE,
+                'qwenProxyReady': _qwen_proxy_ready,
+                'qwenProxyPort': _qwen_proxy_port,
                 'error': _whisper_error if not _whisper_available else '',
             })
             return
@@ -552,6 +563,111 @@ class TrainerHandler(SimpleHTTPRequestHandler):
         self._send_json(503, {'ok': False, 'error': '真人神經語音暫無法連線（已停用機器人聲回退）'})
 
 
+def _is_allowed_qwen_ws_url(url_str):
+    try:
+        parsed = urlparse(str(url_str or '').strip())
+    except Exception:
+        return False
+    if parsed.scheme != 'wss':
+        return False
+    host = (parsed.hostname or '').lower()
+    return host.endswith('.aliyuncs.com') and len(host) > len('.aliyuncs.com')
+
+
+def _start_qwen_ws_relay(base_port):
+    global _qwen_proxy_ready, _qwen_proxy_port
+    if not _websockets_available:
+        print('[QwenRelay] websockets package not installed; local relay disabled.', flush=True)
+        return
+
+    async def _handle_client(client_ws):
+        upstream = None
+        try:
+            raw_init = await asyncio.wait_for(client_ws.recv(), timeout=10.0)
+            init_msg = json.loads(raw_init) if isinstance(raw_init, str) else {}
+            if init_msg.get('type') != 'proxy.connect':
+                await client_ws.send(json.dumps({'type': 'proxy.error', 'message': 'Missing proxy.connect handshake'}))
+                return
+            target_url = str(init_msg.get('url') or '').strip()
+            api_key = str(init_msg.get('apiKey') or '').strip()
+            if not _is_allowed_qwen_ws_url(target_url):
+                await client_ws.send(json.dumps({'type': 'proxy.error', 'message': 'Disallowed upstream host (only wss://*.aliyuncs.com allowed)'}))
+                return
+            if not api_key:
+                await client_ws.send(json.dumps({'type': 'proxy.error', 'message': 'Missing DashScope API Key'}))
+                return
+
+            headers = {'Authorization': 'Bearer ' + api_key}
+            connect_fn = websockets.connect
+            try:
+                from websockets.asyncio.client import connect as async_connect
+                connect_fn = async_connect
+            except Exception:
+                pass
+
+            try:
+                upstream = await connect_fn(target_url, additional_headers=headers, max_size=8 * 1024 * 1024)
+            except TypeError:
+                upstream = await connect_fn(target_url, extra_headers=headers, max_size=8 * 1024 * 1024)
+
+            await client_ws.send(json.dumps({'type': 'proxy.connected', 'url': target_url}))
+            print('[QwenRelay] Connected upstream host=%s' % (urlparse(target_url).hostname or ''), flush=True)
+
+            async def _pump(src, dst):
+                async for msg in src:
+                    await dst.send(msg)
+
+            t1 = asyncio.create_task(_pump(client_ws, upstream))
+            t2 = asyncio.create_task(_pump(upstream, client_ws))
+            done, pending = await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+        except Exception as exc:
+            try:
+                await client_ws.send(json.dumps({'type': 'proxy.error', 'message': str(exc)[:180]}))
+            except Exception:
+                pass
+        finally:
+            if upstream is not None:
+                try:
+                    await upstream.close()
+                except Exception:
+                    pass
+
+    def _run_loop():
+        global _qwen_proxy_ready, _qwen_proxy_port
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+
+        serve_fn = websockets.serve
+        try:
+            from websockets.asyncio.server import serve as async_serve
+            serve_fn = async_serve
+        except Exception:
+            pass
+
+        async def _boot():
+            global _qwen_proxy_ready, _qwen_proxy_port
+            for candidate_port in (base_port + 1, base_port + 2):
+                try:
+                    srv = await serve_fn(_handle_client, '127.0.0.1', candidate_port, max_size=8 * 1024 * 1024)
+                    _qwen_proxy_port = candidate_port
+                    _qwen_proxy_ready = True
+                    print('[QwenRelay] Listening at ws://127.0.0.1:%d/qwen-live' % candidate_port, flush=True)
+                    await srv.wait_closed()
+                    return
+                except OSError:
+                    continue
+            print('[QwenRelay] Could not bind relay port near %d.' % base_port, flush=True)
+
+        try:
+            loop.run_until_complete(_boot())
+        except Exception as exc:
+            print('[QwenRelay] Relay stopped: %s' % exc, flush=True)
+
+    threading.Thread(target=_run_loop, daemon=True).start()
+
+
 def main():
     parser = argparse.ArgumentParser(description='Harbour Finance Sales Roleplay Trainer Server')
     parser.add_argument('--port', type=int, default=8765)
@@ -559,6 +675,7 @@ def main():
     args = parser.parse_args()
 
     threading.Thread(target=_load_whisper_bg, daemon=True).start()
+    _start_qwen_ws_relay(args.port)
 
     handler = functools.partial(TrainerHandler, directory=BASE_DIR)
     server = ThreadingHTTPServer((args.host, args.port), handler)
