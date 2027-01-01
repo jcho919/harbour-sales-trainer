@@ -14,7 +14,7 @@
   var CaseLibrary = NS.CaseLibrary;
 
   var HISTORY_KEY = 'hf_trainer_history';
-  var APP_VERSION = '24';
+  var APP_VERSION = '25';
 
   var initConfig = JSON.parse(JSON.stringify(Presets.QUICK_PRESETS[0].config));
   if (Avatars && !initConfig.avatarId) {

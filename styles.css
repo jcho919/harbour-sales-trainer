@@ -41,6 +41,7 @@ html, body {
   font-family: "PingFang TC", "PingFang SC", "Hiragino Sans GB", "Noto Sans TC", "Noto Sans SC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 15px;
   line-height: 1.55;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -2514,6 +2515,294 @@ button {
 @media (max-width: 900px) {
   .cases-list-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ==================== Mobile Phone Layout Enhancements ==================== */
+@media (hover: none) {
+  .preset-card:hover,
+  .avatar-pick-card:hover,
+  .btn-primary:hover:not(:disabled),
+  .cases-entry-chip:hover {
+    transform: none;
+  }
+}
+
+@media (max-width: 680px) {
+  /* Compact 2-row sticky header */
+  .header-inner {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .brand {
+    gap: 9px;
+    min-width: 0;
+  }
+
+  .brand-mark {
+    width: 32px;
+    height: 32px;
+    font-size: 15px;
+    border-radius: 8px;
+  }
+
+  .brand-title {
+    font-size: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .header-controls {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .nav-tabs {
+    order: 2;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    white-space: nowrap;
+    padding: 3px;
+  }
+
+  .nav-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-tab {
+    flex: 0 0 auto;
+    padding: 6px 12px;
+    font-size: 12.5px;
+  }
+
+  .engine-badge-btn {
+    padding: 5px 10px;
+    font-size: 11.5px;
+  }
+
+  /* Main container & hero banner */
+  .main-container {
+    padding: 14px 12px calc(44px + env(safe-area-inset-bottom));
+  }
+
+  .card {
+    padding: 16px 14px;
+    border-radius: 14px;
+  }
+
+  .section-header {
+    margin-bottom: 12px;
+    gap: 6px;
+  }
+
+  .section-title {
+    font-size: 17px;
+  }
+
+  .hero-banner {
+    padding: 16px 14px;
+    margin-bottom: 16px;
+    gap: 12px;
+    border-left-width: 4px;
+  }
+
+  .hero-banner h1 {
+    font-size: 18px;
+    line-height: 1.3;
+  }
+
+  .hero-banner p {
+    font-size: 13px;
+  }
+
+  .hero-meta-chips {
+    gap: 6px;
+  }
+
+  .hero-meta-chips .chip {
+    font-size: 11.5px;
+    padding: 4px 9px;
+  }
+
+  /* Horizontal scroll-snap preset carousel */
+  .presets-grid {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 10px;
+    padding: 2px 2px 10px;
+    margin: 0 -2px 18px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+
+  .preset-card {
+    flex: 0 0 80vw;
+    max-width: 286px;
+    scroll-snap-align: start;
+    padding: 13px 14px;
+  }
+
+  /* Setup form & anti-iOS-zoom inputs */
+  .setup-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .form-label {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+
+  .input,
+  .select,
+  .textarea,
+  .chat-textarea {
+    font-size: 16px;
+  }
+
+  .pill-group {
+    gap: 7px;
+  }
+
+  .pill-btn {
+    min-height: 38px;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+
+  #cfg-role-group .pill-btn {
+    flex: 1 1 100%;
+    justify-content: center;
+    text-align: center;
+  }
+
+  /* Compact 3x2 avatar picker grid */
+  .avatar-picker-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .avatar-pick-card {
+    padding: 6px 5px 8px;
+    gap: 4px;
+  }
+
+  .avatar-pick-name {
+    font-size: 11.5px;
+  }
+
+  .avatar-pick-role {
+    font-size: 10px;
+  }
+
+  /* Full-width stacked homepage CTAs */
+  .setup-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 10px;
+    margin-top: 18px;
+    padding-top: 14px;
+  }
+
+  .setup-actions .btn {
+    width: 100%;
+    min-height: 46px;
+    justify-content: center;
+  }
+
+  /* Custom background, chat, case library, modal & toast polish */
+  .custom-bg-card {
+    padding: 14px 12px;
+  }
+
+  .custom-bg-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .custom-bg-actions .btn {
+    width: 100%;
+  }
+
+  .chat-panel {
+    height: auto;
+    min-height: 68vh;
+    max-height: none;
+  }
+
+  .chat-topbar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .chat-messages {
+    padding: 12px;
+  }
+
+  .chat-ready-card {
+    padding: 18px 14px;
+  }
+
+  .chat-ready-actions .btn {
+    width: 100%;
+  }
+
+  .chat-input-area {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .cases-hero {
+    gap: 10px;
+  }
+
+  .cases-filter-bar > * {
+    max-width: none !important;
+    width: 100%;
+  }
+
+  .modal-dialog {
+    width: calc(100vw - 20px);
+    max-height: 88dvh;
+    margin: 10px;
+  }
+
+  .toast {
+    max-width: calc(100vw - 24px);
+    left: 50%;
+    text-align: center;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 520px) {
+  .brand-subtitle {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .header-inner {
+    padding: 8px 10px;
+  }
+
+  .brand-title {
+    font-size: 14.5px;
+  }
+
+  .hero-banner h1 {
+    font-size: 17px;
+  }
+
+  .preset-card {
+    flex: 0 0 84vw;
   }
 }
 
