@@ -15,7 +15,7 @@
   var AuthGate = NS.AuthGate;
 
   var HISTORY_KEY = 'hf_trainer_history';
-  var APP_VERSION = '34';
+  var APP_VERSION = '35';
 
   var initConfig = JSON.parse(JSON.stringify(Presets.QUICK_PRESETS[0].config));
   if (Avatars && !initConfig.avatarId) {
@@ -62,6 +62,7 @@
     caseVoiceSession: null,
     caseVoiceSeconds: 0,
     caseTranscribing: false,
+    caseDocExtracting: false,
     caseStructuring: false,
     caseDraft: {
       title: '',
@@ -1748,6 +1749,7 @@
   function getCaseSourceLabel(sourceType) {
     if (sourceType === 'voice') return T('🎤 語音口述');
     if (sourceType === 'audio_file') return T('📁 語音檔案');
+    if (sourceType === 'doc_file') return T('📄 PDF / PPTX 檔案');
     return T('✍️ 文字輸入');
   }
 
@@ -1889,12 +1891,21 @@
           '</div>' +
           '<span class="persona-sub">' + escapeHtml(T('支援 MP3 / M4A / WAV / WebM / OGG（最大 50MB），自動使用本地 Whisper 或 AI 轉文字')) + '</span>' +
         '</div>';
+    } else if (mode === 'doc_file') {
+      voiceHtml =
+        '<div class="case-upload-zone">' +
+          '<div class="case-voice-toolbar">' +
+            '<input type="file" id="case-doc-file" class="case-upload-input" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"' + (state.caseDocExtracting ? ' disabled' : '') + ' />' +
+            (state.caseDocExtracting ? '<span class="chip gold">' + escapeHtml(T('⏳ 正在解析檔案內容...')) + '</span>' : '') +
+          '</div>' +
+          '<span class="persona-sub">' + escapeHtml(T('支援 PDF 與 PowerPoint (.pptx) 簡報檔（最大 50MB），自動擷取頁數與投影片重點文字，擷取後可點「AI 一鍵整理」自動分類')) + '</span>' +
+        '</div>';
     }
 
     var cardsHtml = filtered.length === 0
       ? '<div class="card empty-state" style="grid-column:1/-1;">' +
           '<h3 style="margin:0 0 6px; color:var(--hf-crimson-dark);">' + escapeHtml(allCases.length === 0 ? T('目前還沒有團隊共享案例') : T('找不到符合篩選條件的案例')) + '</h3>' +
-          '<p style="margin:0;">' + escapeHtml(allCases.length === 0 ? T('在上方用文字、語音口述或上傳語音檔分享第一個實戰案例，之後對話與評分就能自動引用！') : T('請調整篩選模組或關鍵字後再試。')) + '</p>' +
+          '<p style="margin:0;">' + escapeHtml(allCases.length === 0 ? T('在上方用文字、語音口述、語音檔或匯入 PDF／PPTX 分享第一個實戰案例，之後對話與評分就能自動引用！') : T('請調整篩選模組或關鍵字後再試。')) + '</p>' +
         '</div>'
       : filtered.map(function (c) {
           var tagsHtml = (c.tags || []).map(function (tg) {
@@ -1930,7 +1941,7 @@
       '<div class="cases-hero">' +
         '<div>' +
           '<h1 class="section-title" style="font-size:24px; margin:0 0 6px;">' + escapeHtml(T('團隊案例共享庫')) + '</h1>' +
-          '<p class="section-desc" style="margin:0;">' + escapeHtml(T('支援文字、即時語音口述與上傳語音檔（MP3/M4A/WAV）建立案例庫，模擬對話時會自動配對並提供一鍵引用與 AI 參考。')) + '</p>' +
+          '<p class="section-desc" style="margin:0;">' + escapeHtml(T('支援文字、即時語音口述、語音檔（MP3/M4A/WAV）與匯入 PDF／PowerPoint（PPTX）簡報建立案例庫，模擬對話時會自動配對並提供一鍵引用與 AI 參考。')) + '</p>' +
         '</div>' +
         '<div class="cases-hero-actions">' +
           '<span class="chip ' + (synced ? 'emerald' : 'amber') + '">' + escapeHtml(synced ? T('✓ 已連線共享案例檔（data/shared_cases.json）') : T('本機瀏覽器儲存（啟動伺服器可同步共享）')) + '</span>' +
@@ -1946,7 +1957,7 @@
         '<div class="custom-bg-head">' +
           '<div>' +
             '<h2 class="section-title" style="margin:0;">' + escapeHtml(isEditing ? T('編輯共享案例') : T('新增／分享實戰案例')) + '</h2>' +
-            '<p class="section-desc" style="margin:3px 0 0;">' + escapeHtml(T('選擇輸入方式：直接打字、現場語音口述，或上傳一段語音錄音檔自動轉成文字。')) + '</p>' +
+            '<p class="section-desc" style="margin:3px 0 0;">' + escapeHtml(T('選擇輸入方式：直接打字、現場語音口述、上傳語音錄音檔，或匯入 PDF／PPTX 簡報自動擷取文字。')) + '</p>' +
           '</div>' +
           '<button type="button" class="btn btn-sm btn-secondary" id="btn-case-ai-structure"' + (state.caseStructuring ? ' disabled' : '') + '>' + escapeHtml(state.caseStructuring ? T('⏳ AI 整理中...') : T('✨ AI 一鍵整理案例結構')) + '</button>' +
         '</div>' +
@@ -1955,6 +1966,7 @@
           '<button type="button" class="pill-btn' + (mode === 'text' ? ' active' : '') + '" data-case-mode="text">' + escapeHtml(T('✍️ 文字輸入')) + '</button>' +
           '<button type="button" class="pill-btn' + (mode === 'voice' ? ' active' : '') + '" data-case-mode="voice">' + escapeHtml(T('🎤 語音口述錄製')) + '</button>' +
           '<button type="button" class="pill-btn' + (mode === 'audio_file' ? ' active' : '') + '" data-case-mode="audio_file">' + escapeHtml(T('📁 上傳語音檔')) + '</button>' +
+          '<button type="button" class="pill-btn' + (mode === 'doc_file' ? ' active' : '') + '" data-case-mode="doc_file">' + escapeHtml(T('📄 匯入 PDF / PPTX')) + '</button>' +
         '</div>' +
 
         voiceHtml +
@@ -2057,6 +2069,44 @@
           .catch(function (err) {
             state.caseTranscribing = false;
             showToast(T('語音檔轉文字失敗：') + String((err && err.message) || err).slice(0, 56));
+            renderCasesView();
+          });
+      });
+    }
+
+    var docFileInput = $('case-doc-file');
+    if (docFileInput && CaseLibrary && CaseLibrary.extractDocumentFile) {
+      docFileInput.addEventListener('change', function () {
+        var file = this.files && this.files[0];
+        if (!file) return;
+        syncCaseDraftFromDOM();
+        state.caseDraft.sourceType = 'doc_file';
+        state.caseDocExtracting = true;
+        renderCasesView();
+        CaseLibrary.extractDocumentFile(file, I18n.getLang())
+          .then(function (res) {
+            state.caseDocExtracting = false;
+            var txt = String((res && res.text) || '').trim();
+            if (!txt) {
+              showToast(res && res.scanned
+                ? '此 PDF 為純圖片掃描檔，請於右上角填入 Gemini API Key（支援 PDF 識別）或直接貼上文字'
+                : '未從檔案擷取到文字內容，請確認檔案內含可選取文字');
+            } else {
+              var prev = String(state.caseDraft.content || '').trim();
+              state.caseDraft.content = prev ? (prev + '\n\n' + txt) : txt;
+              if (!state.caseDraft.title) {
+                state.caseDraft.title = String(file.name || '').replace(/\.(pdf|pptx)$/i, '').slice(0, 48);
+              }
+              var unitLabel = res.kind === 'pptx' ? T(' 張投影片') : T(' 頁');
+              var truncNote = res.truncated ? T('（內容較長已擷取前段）') : '';
+              var pageInfo = res.pages > 0 ? ('・' + res.pages + unitLabel) : '';
+              showToast(T('✓ 檔案文字擷取完成') + pageInfo + truncNote);
+            }
+            renderCasesView();
+          })
+          .catch(function (err) {
+            state.caseDocExtracting = false;
+            showToast(T('檔案解析失敗：') + String((err && err.message) || err).slice(0, 68));
             renderCasesView();
           });
       });

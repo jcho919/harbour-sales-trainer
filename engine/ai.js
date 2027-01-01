@@ -909,12 +909,12 @@
       return m.id + '（' + m.shortName + '）';
     }).join('、');
     var systemPrompt = [
-      '你是港灣金融團隊知識庫整理助理。請把業務員口述或輸入的實戰案例，整理成結構化 JSON。',
+      '你是港灣金融團隊知識庫整理助理。請把業務員口述、輸入或從 PDF／PowerPoint (PPTX) 簡報匯入的實戰案例資料，整理成結構化 JSON。',
       scriptReq,
       '可選 moduleId：all（通用案例）、' + modList,
       '嚴格只回傳 JSON：{"title":"精煉標題(12-24字)","moduleId":"最相關的moduleId或all","clientType":"適用客戶畫像","keyQuote":"最打動客戶的一句原話/比喻","content":"完整精煉案例經過與處理結果","tags":["關鍵字1","關鍵字2"]}'
     ].join('\n');
-    return callLLM(settings, systemPrompt, [{ role: 'user', content: text }], true).then(function (raw) {
+    return callLLM(settings, systemPrompt, [{ role: 'user', content: text.slice(0, 8000) }], true).then(function (raw) {
       var parsed = extractJsonBlock(raw);
       return {
         title: String(parsed.title || '').trim(),
@@ -927,6 +927,52 @@
     });
   }
 
+  function extractTextFromPdf(file, lang) {
+    var settings = getSettings();
+    if (!settings || settings.provider !== 'gemini' || !settings.apiKey) {
+      return Promise.reject(new Error('需填入 Gemini API Key 才能直接解析掃描版或雲端 PDF'));
+    }
+    if (!file || file.size > 18 * 1024 * 1024) {
+      return Promise.reject(new Error('Gemini PDF 解析上限為 18MB，請改用本機伺服器或壓縮檔案'));
+    }
+    var scriptReq = lang === 'zh-CN' ? '請一律輸出簡體中文。' : '請一律輸出繁體中文。';
+    var model = settings.model || 'gemini-2.5-flash';
+    var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(settings.apiKey);
+    return blobToBase64(file).then(function (b64) {
+      var body = {
+        contents: [{
+          role: 'user',
+          parts: [
+            { text: '請擷取這份 PDF 檔案中的所有關鍵文字、數據、條款與案例重點，保留原本的段落結構與頁碼（若有），直接輸出整理後的純文字，不要加 Markdown 程式碼區塊或額外開場白。' + scriptReq },
+            { inlineData: { mimeType: 'application/pdf', data: b64 } }
+          ]
+        }],
+        generationConfig: {
+          temperature: 0.1,
+          maxOutputTokens: 4096
+        }
+      };
+      return fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (t) {
+          throw new Error('Gemini PDF 解析失敗 (' + res.status + '): ' + t.slice(0, 140));
+        });
+      }
+      return res.json();
+    }).then(function (data) {
+      var text = data && data.candidates && data.candidates[0] &&
+        data.candidates[0].content && data.candidates[0].content.parts &&
+        data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+      if (!text) throw new Error('Gemini 未能從 PDF 擷取到文字');
+      return String(text).trim().slice(0, 12000);
+    });
+  }
+
   global.SalesTrainer = global.SalesTrainer || {};
   global.SalesTrainer.AIEngine = {
     getSettings: getSettings,
@@ -936,6 +982,7 @@
     testConnection: testConnection,
     buildKnowledgeContext: buildKnowledgeContext,
     structureCaseFromTranscript: structureCaseFromTranscript,
+    extractTextFromPdf: extractTextFromPdf,
     generateOpeningTurn: generateOpeningTurn,
     sendVoiceTurn: sendVoiceTurn,
     sendChatTurn: sendChatTurn,

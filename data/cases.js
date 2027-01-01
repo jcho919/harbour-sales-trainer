@@ -47,7 +47,7 @@
     var src = raw && typeof raw === 'object' ? raw : {};
     var nowIso = new Date().toISOString();
     var sourceType = String(src.sourceType || 'text');
-    if (sourceType !== 'voice' && sourceType !== 'audio_file') sourceType = 'text';
+    if (sourceType !== 'voice' && sourceType !== 'audio_file' && sourceType !== 'doc_file') sourceType = 'text';
     var id = String(src.id || '').trim() || ('case_' + Date.now() + '_' + Math.floor(Math.random() * 10000));
     var title = String(src.title || '').trim();
     var content = String(src.content || '').trim();
@@ -402,9 +402,268 @@
     return lines.join('\n');
   }
 
+  function decodeXmlEntities(str) {
+    return String(str || '')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&#x([0-9a-fA-F]+);/g, function (_, hex) { return String.fromCharCode(parseInt(hex, 16)); })
+      .replace(/&#(\d+);/g, function (_, num) { return String.fromCharCode(parseInt(num, 10)); })
+      .replace(/&amp;/g, '&');
+  }
+
+  function extractPptxXmlText(xmlStr) {
+    var src = String(xmlStr || '');
+    var pMatches = src.match(/<(?:[a-zA-Z0-9_]+:)?p\b[^>]*>[\s\S]*?<\/(?:[a-zA-Z0-9_]+:)?p>/g) || [];
+    var lines = [];
+    for (var i = 0; i < pMatches.length; i++) {
+      var tMatches = pMatches[i].match(/<(?:[a-zA-Z0-9_]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_]+:)?t>/g) || [];
+      if (tMatches.length === 0) continue;
+      var line = '';
+      for (var j = 0; j < tMatches.length; j++) {
+        var inner = tMatches[j].replace(/^<[^>]+>/, '').replace(/<\/[^>]+>$/, '');
+        line += decodeXmlEntities(inner);
+      }
+      line = line.replace(/\s+/g, ' ').trim();
+      if (line) lines.push(line);
+    }
+    return lines.join('\n');
+  }
+
+  function inflateRawBytes(compBytes) {
+    if (typeof global.DecompressionStream !== 'function' || typeof global.Response !== 'function' || typeof global.Blob !== 'function') {
+      return Promise.reject(new Error('此瀏覽器不支援前端解壓縮 PPTX，請改用本機伺服器或最新 Chrome / Safari'));
+    }
+    var stream = new global.Blob([compBytes]).stream().pipeThrough(new global.DecompressionStream('deflate-raw'));
+    return new global.Response(stream).text();
+  }
+
+  function extractPptxClientSide(file) {
+    return file.arrayBuffer().then(function (buf) {
+      var view = new DataView(buf);
+      var bytes = new Uint8Array(buf);
+      var len = bytes.length;
+      // Locate End of Central Directory (0x06054b50)
+      var minPos = Math.max(0, len - 65557);
+      var eocdPos = -1;
+      for (var i = len - 22; i >= minPos; i--) {
+        if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 0x05 && bytes[i + 3] === 0x06) {
+          eocdPos = i;
+          break;
+        }
+      }
+      if (eocdPos === -1) {
+        throw new Error('PPTX 檔案結構無效或已損毀');
+      }
+      var cdCount = view.getUint16(eocdPos + 10, true);
+      var cdOffset = view.getUint32(eocdPos + 16, true);
+      var decoder = new TextDecoder('utf-8');
+      var slides = [];
+      var notes = {};
+      var pos = cdOffset;
+      for (var e = 0; e < cdCount && pos + 46 <= len; e++) {
+        if (view.getUint32(pos, true) !== 0x02014b50) break;
+        var method = view.getUint16(pos + 10, true);
+        var compSize = view.getUint32(pos + 20, true);
+        var nameLen = view.getUint16(pos + 28, true);
+        var extraLen = view.getUint16(pos + 30, true);
+        var commentLen = view.getUint16(pos + 32, true);
+        var localOff = view.getUint32(pos + 42, true);
+        var name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
+        pos += 46 + nameLen + extraLen + commentLen;
+        var sm = name.match(/^ppt\/slides\/slide(\d+)\.xml$/);
+        var nm = name.match(/^ppt\/notesSlides\/notesSlide(\d+)\.xml$/);
+        if (sm) slides.push({ num: Number(sm[1]), method: method, compSize: compSize, localOff: localOff });
+        else if (nm) notes[Number(nm[1])] = { method: method, compSize: compSize, localOff: localOff };
+      }
+      slides.sort(function (a, b) { return a.num - b.num; });
+
+      function readEntry(ent) {
+        var lNameLen = view.getUint16(ent.localOff + 26, true);
+        var lExtraLen = view.getUint16(ent.localOff + 28, true);
+        var start = ent.localOff + 30 + lNameLen + lExtraLen;
+        var slice = bytes.subarray(start, start + ent.compSize);
+        if (ent.method === 0) return Promise.resolve(decoder.decode(slice));
+        if (ent.method === 8) return inflateRawBytes(slice);
+        return Promise.resolve('');
+      }
+
+      var parts = [];
+      var totalLen = 0;
+      var truncated = false;
+      var chain = Promise.resolve();
+      slides.forEach(function (sl) {
+        chain = chain.then(function () {
+          if (truncated) return;
+          return readEntry(sl).then(function (xmlStr) {
+            var sTxt = extractPptxXmlText(xmlStr);
+            var nEnt = notes[sl.num];
+            var nPromise = nEnt ? readEntry(nEnt).then(extractPptxXmlText).catch(function () { return ''; }) : Promise.resolve('');
+            return nPromise.then(function (nTxt) {
+              if (nTxt && /^\d+$/.test(nTxt.trim())) nTxt = '';
+              var body = [];
+              if (sTxt) body.push(sTxt);
+              if (nTxt) body.push('【備註】' + nTxt);
+              if (body.length === 0) return;
+              var block = '[第 ' + sl.num + ' 張投影片]\n' + body.join('\n');
+              if (totalLen + block.length > 12000) {
+                var remain = 12000 - totalLen;
+                if (remain > 60) parts.push(block.slice(0, remain));
+                truncated = true;
+                return;
+              }
+              parts.push(block);
+              totalLen += block.length + 2;
+            });
+          });
+        });
+      });
+
+      return chain.then(function () {
+        return {
+          ok: true,
+          kind: 'pptx',
+          pages: slides.length,
+          extractedPages: slides.length,
+          text: parts.join('\n\n').trim(),
+          truncated: truncated,
+          scanned: false,
+          engine: 'browser-pptx'
+        };
+      });
+    });
+  }
+
+  function loadPdfJs() {
+    if (global.pdfjsLib) return Promise.resolve(global.pdfjsLib);
+    if (typeof document === 'undefined') return Promise.reject(new Error('不支援於此環境載入 pdf.js'));
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+      s.onload = function () {
+        if (!global.pdfjsLib) {
+          reject(new Error('pdf.js 載入失敗'));
+          return;
+        }
+        global.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        resolve(global.pdfjsLib);
+      };
+      s.onerror = function () { reject(new Error('無法載入 PDF 解析套件，請檢查網路或啟動本地伺服器')); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function extractPdfClientSide(file, lang) {
+    var AE = getNS().AIEngine;
+    var settings = AE && AE.getSettings ? AE.getSettings() : null;
+    if (AE && AE.isAIActive && AE.isAIActive() && settings && settings.provider === 'gemini' && AE.extractTextFromPdf) {
+      return AE.extractTextFromPdf(file, lang).then(function (txt) {
+        return { ok: true, kind: 'pdf', pages: 0, extractedPages: 0, text: txt, truncated: false, scanned: !txt, engine: 'gemini-pdf' };
+      });
+    }
+    return loadPdfJs().then(function (pdfjs) {
+      return file.arrayBuffer().then(function (buf) {
+        return pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+      });
+    }).then(function (pdfDoc) {
+      var total = pdfDoc.numPages || 0;
+      var limit = Math.min(total, 60);
+      var parts = [];
+      var totalLen = 0;
+      var truncated = total > 60;
+      var chain = Promise.resolve();
+      for (var p = 1; p <= limit; p++) {
+        (function (pageNum) {
+          chain = chain.then(function () {
+            if (truncated) return;
+            return pdfDoc.getPage(pageNum).then(function (page) {
+              return page.getTextContent();
+            }).then(function (tc) {
+              var line = (tc.items || []).map(function (it) { return it.str || ''; }).join(' ').replace(/\s+/g, ' ').trim();
+              if (!line) return;
+              var block = total > 1 ? ('[第 ' + pageNum + ' 頁]\n' + line) : line;
+              if (totalLen + block.length > 12000) {
+                var remain = 12000 - totalLen;
+                if (remain > 60) parts.push(block.slice(0, remain));
+                truncated = true;
+                return;
+              }
+              parts.push(block);
+              totalLen += block.length + 2;
+            });
+          });
+        })(p);
+      }
+      return chain.then(function () {
+        var joined = parts.join('\n\n').trim();
+        return {
+          ok: true,
+          kind: 'pdf',
+          pages: total,
+          extractedPages: parts.length,
+          text: joined,
+          truncated: truncated,
+          scanned: !joined,
+          engine: 'browser-pdfjs'
+        };
+      });
+    });
+  }
+
+  function extractDocumentFile(file, lang) {
+    if (!file) return Promise.reject(new Error('未選擇檔案'));
+    var name = String(file.name || '').toLowerCase();
+    if (/\.ppt$/.test(name)) {
+      return Promise.reject(new Error('不支援舊版 .ppt 格式，請先於 PowerPoint / Keynote 另存為 .pptx 或 .pdf'));
+    }
+    var ext = /\.pptx$/.test(name) ? 'pptx' : (/\.pdf$/.test(name) ? 'pdf' : '');
+    if (!ext) {
+      return Promise.reject(new Error('僅支援 PDF (.pdf) 或 PowerPoint (.pptx) 檔案'));
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      return Promise.reject(new Error('檔案超過 50MB 上限'));
+    }
+
+    var AE = getNS().AIEngine;
+    var hasGemini = Boolean(AE && AE.isAIActive && AE.isAIActive() && AE.getSettings && AE.getSettings().provider === 'gemini' && AE.extractTextFromPdf);
+
+    if (canCallServer()) {
+      return fetch(getServerBase() + '/api/extract-doc?ext=' + encodeURIComponent(ext), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file
+      }).then(function (res) {
+        return res.json().then(function (data) {
+          if (!res.ok || !data || !data.ok) {
+            throw new Error((data && data.error) || ('HTTP ' + res.status));
+          }
+          if (data.kind === 'pdf' && data.scanned && hasGemini) {
+            return AE.extractTextFromPdf(file, lang).then(function (txt) {
+              return Object.assign({}, data, { text: txt, scanned: !txt, engine: 'gemini-pdf' });
+            });
+          }
+          return data;
+        });
+      }).catch(function (srvErr) {
+        if (ext === 'pptx') return extractPptxClientSide(file);
+        if (ext === 'pdf' && hasGemini) {
+          return AE.extractTextFromPdf(file, lang).then(function (txt) {
+            return { ok: true, kind: 'pdf', pages: 0, extractedPages: 0, text: txt, truncated: false, scanned: !txt, engine: 'gemini-pdf' };
+          });
+        }
+        throw srvErr;
+      });
+    }
+
+    return ext === 'pptx' ? extractPptxClientSide(file) : extractPdfClientSide(file, lang);
+  }
+
   global.SalesTrainer = global.SalesTrainer || {};
   global.SalesTrainer.CaseLibrary = {
     normalizeCase: normalizeCase,
+    extractPptxXmlText: extractPptxXmlText,
+    extractDocumentFile: extractDocumentFile,
     getCachedCases: getCachedCases,
     isServerSynced: isServerSynced,
     syncFromServer: syncFromServer,

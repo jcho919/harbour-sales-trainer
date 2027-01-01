@@ -976,6 +976,38 @@ for (var v34i = 0; v34i < v34Simp.length; v34i++) {
 }
 assert(v34Leaks.length === 0, 'v34 live bar feedback strings convert cleanly to Simplified (leaked: ' + v34Leaks.join('') + ')');
 
+// 32. v35 PDF / PPTX document import in Shared Case Library
+var docNorm = NS.CaseLibrary.normalizeCase({ sourceType: 'doc_file', title: '產品簡報案例', content: '償付能力充足率充足。' });
+assert(docNorm.sourceType === 'doc_file', 'CaseLibrary.normalizeCase preserves doc_file sourceType');
+var samplePptxXml = '<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><p:cSld><p:spTree><p:sp><p:txBody>' +
+  '<a:p><a:r><a:t>港灣金融 </a:t></a:r><a:r><a:t>實現率 &amp; 償付能力</a:t></a:r></a:p>' +
+  '<a:p><a:r><a:t>重點：&lt;保證現金價值&gt;</a:t></a:r></a:p>' +
+  '</p:txBody></p:sp></p:spTree></p:cSld></p:sld>';
+var extractedSlide = NS.CaseLibrary.extractPptxXmlText(samplePptxXml);
+assert(extractedSlide === '港灣金融 實現率 & 償付能力\n重點：<保證現金價值>', 'extractPptxXmlText parses DrawingML paragraphs and XML entities');
+assert(typeof NS.CaseLibrary.extractDocumentFile === 'function', 'CaseLibrary exposes extractDocumentFile');
+assert(typeof NS.AIEngine.extractTextFromPdf === 'function', 'AIEngine exposes extractTextFromPdf');
+
+var v35Copy = [
+  '匯入 PDF / PPTX',
+  'PDF / PPTX 檔案',
+  '正在解析檔案內容...',
+  '支援 PDF 與 PowerPoint (.pptx) 簡報檔（最大 50MB），自動擷取頁數與投影片重點文字，擷取後可點「AI 一鍵整理」自動分類',
+  '檔案文字擷取完成',
+  '張投影片',
+  '內容較長已擷取前段',
+  '檔案解析失敗：',
+  '此 PDF 為純圖片掃描檔，請於右上角填入 Gemini API Key（支援 PDF 識別）或直接貼上文字',
+  '不支援舊版 .ppt 格式，請先於 PowerPoint / Keynote 另存為 .pptx 或 .pdf'
+].join('\n');
+var v35Simp = NS.I18n.toSimp(v35Copy);
+var v35Leaks = [];
+for (var v35i = 0; v35i < v35Simp.length; v35i++) {
+  var v35c = v35Simp.charAt(v35i);
+  if (forbiddenTC.indexOf(v35c) !== -1 && v35Leaks.indexOf(v35c) === -1) v35Leaks.push(v35c);
+}
+assert(v35Leaks.length === 0, 'v35 PDF/PPTX UI strings convert cleanly to Simplified (leaked: ' + v35Leaks.join('') + ')');
+
 print('\n=== SUMMARY ===');
 print('PASSED: ' + passed + ' | FAILED: ' + failed);
 if (failed > 0) {

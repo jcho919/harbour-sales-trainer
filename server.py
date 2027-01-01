@@ -6,6 +6,7 @@ Serves static files plus offline speech-to-text (faster-whisper) and macOS TTS (
 import argparse
 import asyncio
 import functools
+import io
 import json
 import os
 import re
@@ -14,6 +15,8 @@ import subprocess
 import tempfile
 import threading
 import warnings
+import xml.etree.ElementTree as ET
+import zipfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -21,9 +24,17 @@ warnings.filterwarnings('ignore', category=RuntimeWarning)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CASES_FILE = os.path.join(BASE_DIR, 'data', 'shared_cases.json')
-APP_VERSION = '34'
+APP_VERSION = '35'
 _cases_lock = threading.Lock()
 ALLOWED_STT_EXTS = {'.mp3', '.m4a', '.wav', '.webm', '.ogg', '.mp4', '.aac', '.flac'}
+
+# Detect PyMuPDF (fitz) for local PDF text extraction
+PDF_EXTRACT_AVAILABLE = False
+try:
+    import fitz  # noqa: F401
+    PDF_EXTRACT_AVAILABLE = True
+except Exception:
+    PDF_EXTRACT_AVAILABLE = False
 
 # Optional local WebSocket Auth Relay for Alibaba Cloud Qwen Audio 4 Live
 _qwen_proxy_ready = False
@@ -206,14 +217,14 @@ def _normalize_case_dict(raw):
     if not isinstance(raw, dict):
         return None
     title = str(raw.get('title') or '').strip()[:120]
-    content = str(raw.get('content') or '').strip()[:6000]
+    content = str(raw.get('content') or '').strip()[:12000]
     key_quote = str(raw.get('keyQuote') or '').strip()[:600]
     if not content and not key_quote:
         return None
     if not title:
         title = (content or key_quote).replace('\n', ' ')[:26]
     src_type = str(raw.get('sourceType') or 'text').strip()
-    if src_type not in ('text', 'voice', 'audio_file'):
+    if src_type not in ('text', 'voice', 'audio_file', 'doc_file'):
         src_type = 'text'
     tags_raw = raw.get('tags') or []
     if isinstance(tags_raw, str):
@@ -268,6 +279,101 @@ def _save_shared_cases(items):
         os.replace(tmp_path, CASES_FILE)
 
 
+def _extract_pdf_bytes(doc_bytes, max_pages=60, max_chars=12000):
+    doc = fitz.open(stream=doc_bytes, filetype='pdf')
+    try:
+        total_pages = len(doc)
+        limit = min(total_pages, max_pages)
+        parts = []
+        total_len = 0
+        truncated = total_pages > max_pages
+        extracted_pages = 0
+        for idx in range(limit):
+            raw = doc[idx].get_text('text') or ''
+            lines = [re.sub(r'[ \t]+', ' ', ln).strip() for ln in raw.splitlines()]
+            cleaned = '\n'.join(ln for ln in lines if ln)
+            if not cleaned:
+                continue
+            extracted_pages += 1
+            block = ('[第 %d 頁]\n' % (idx + 1)) + cleaned if total_pages > 1 else cleaned
+            if total_len + len(block) > max_chars:
+                remain = max_chars - total_len
+                if remain > 60:
+                    parts.append(block[:remain])
+                truncated = True
+                break
+            parts.append(block)
+            total_len += len(block) + 2
+        return '\n\n'.join(parts).strip(), total_pages, extracted_pages, truncated
+    finally:
+        doc.close()
+
+
+def _extract_xml_paragraphs(xml_bytes):
+    root = ET.fromstring(xml_bytes)
+    lines = []
+    for elem in root.iter():
+        tag = elem.tag.split('}')[-1] if '}' in elem.tag else elem.tag
+        if tag == 'p':
+            runs = []
+            for sub in elem.iter():
+                stag = sub.tag.split('}')[-1] if '}' in sub.tag else sub.tag
+                if stag == 't' and sub.text:
+                    runs.append(sub.text)
+            line = re.sub(r'\s+', ' ', ''.join(runs)).strip()
+            if line:
+                lines.append(line)
+    return '\n'.join(lines)
+
+
+def _extract_pptx_bytes(doc_bytes, max_chars=12000):
+    slide_re = re.compile(r'^ppt/slides/slide(\d+)\.xml$')
+    note_re = re.compile(r'^ppt/notesSlides/notesSlide(\d+)\.xml$')
+    with zipfile.ZipFile(io.BytesIO(doc_bytes), 'r') as zf:
+        slides = []
+        notes = {}
+        for name in zf.namelist():
+            sm = slide_re.match(name)
+            if sm:
+                slides.append((int(sm.group(1)), name))
+                continue
+            nm = note_re.match(name)
+            if nm:
+                notes[int(nm.group(1))] = name
+        slides.sort(key=lambda x: x[0])
+        parts = []
+        total_len = 0
+        truncated = False
+        for num, path in slides:
+            slide_text = _extract_xml_paragraphs(zf.read(path))
+            note_text = ''
+            if num in notes:
+                try:
+                    note_text = _extract_xml_paragraphs(zf.read(notes[num]))
+                except Exception:
+                    note_text = ''
+            # Drop lone trailing slide numbers common in PowerPoint notes
+            if note_text and re.fullmatch(r'\d+', note_text.strip()):
+                note_text = ''
+            body_lines = []
+            if slide_text:
+                body_lines.append(slide_text)
+            if note_text:
+                body_lines.append('【備註】' + note_text)
+            if not body_lines:
+                continue
+            block = ('[第 %d 張投影片]\n' % num) + '\n'.join(body_lines)
+            if total_len + len(block) > max_chars:
+                remain = max_chars - total_len
+                if remain > 60:
+                    parts.append(block[:remain])
+                truncated = True
+                break
+            parts.append(block)
+            total_len += len(block) + 2
+        return '\n\n'.join(parts).strip(), len(slides), len(slides), truncated
+
+
 class TrainerHandler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
@@ -303,6 +409,9 @@ class TrainerHandler(SimpleHTTPRequestHandler):
                 'whisperReady': _whisper_ready,
                 'localTts': EDGE_TTS_AVAILABLE,
                 'neuralTts': EDGE_TTS_AVAILABLE,
+                'docExtract': True,
+                'pdfExtract': PDF_EXTRACT_AVAILABLE,
+                'pptxExtract': True,
                 'qwenProxyReady': _qwen_proxy_ready,
                 'qwenProxyPort': _qwen_proxy_port,
                 'error': _whisper_error if not _whisper_available else '',
@@ -342,7 +451,68 @@ class TrainerHandler(SimpleHTTPRequestHandler):
         if parsed.path == '/api/cases/import':
             self._handle_cases_import()
             return
+        if parsed.path == '/api/extract-doc':
+            self._handle_extract_doc(parsed)
+            return
         self._send_json(404, {'ok': False, 'error': 'Not found'})
+
+    def _handle_extract_doc(self, parsed):
+        length = int(self.headers.get('Content-Length', '0') or '0')
+        if length <= 0:
+            self._send_json(400, {'ok': False, 'error': 'Empty file payload'})
+            return
+        if length > 50 * 1024 * 1024:
+            self._send_json(413, {'ok': False, 'error': '檔案超過 50MB 上限'})
+            return
+        doc_bytes = self.rfile.read(length)
+        qs = parse_qs(parsed.query)
+        req_ext = (qs.get('ext') or [''])[0].strip().lower().lstrip('.')
+        if req_ext == 'ppt':
+            self._send_json(400, {'ok': False, 'error': '不支援舊版 .ppt 格式，請先於 PowerPoint / Keynote 另存為 .pptx 或 .pdf'})
+            return
+        ext = req_ext
+        if ext not in ('pdf', 'pptx'):
+            if doc_bytes[:4] == b'%PDF':
+                ext = 'pdf'
+            elif doc_bytes[:4] == b'PK\x03\x04':
+                ext = 'pptx'
+            else:
+                self._send_json(400, {'ok': False, 'error': '僅支援 PDF (.pdf) 或 PowerPoint (.pptx) 檔案'})
+                return
+        try:
+            if ext == 'pdf':
+                if not PDF_EXTRACT_AVAILABLE:
+                    self._send_json(503, {'ok': False, 'error': '本機未安裝 PyMuPDF，請於設定填入 Gemini API Key 或安裝 pymupdf'})
+                    return
+                text, total_pages, extracted_pages, truncated = _extract_pdf_bytes(doc_bytes)
+                print('[Doc] pdf pages=%d extracted=%d chars=%d truncated=%s' % (total_pages, extracted_pages, len(text), truncated), flush=True)
+                self._send_json(200, {
+                    'ok': True,
+                    'kind': 'pdf',
+                    'pages': total_pages,
+                    'extractedPages': extracted_pages,
+                    'text': text,
+                    'truncated': truncated,
+                    'scanned': (not text.strip()),
+                    'engine': 'local-pymupdf',
+                })
+                return
+            text, total_slides, extracted_slides, truncated = _extract_pptx_bytes(doc_bytes)
+            print('[Doc] pptx slides=%d chars=%d truncated=%s' % (total_slides, len(text), truncated), flush=True)
+            self._send_json(200, {
+                'ok': True,
+                'kind': 'pptx',
+                'pages': total_slides,
+                'extractedPages': extracted_slides,
+                'text': text,
+                'truncated': truncated,
+                'scanned': False,
+                'engine': 'local-pptx',
+            })
+        except zipfile.BadZipFile:
+            self._send_json(400, {'ok': False, 'error': 'PPTX 檔案已損毀或並非有效的 .pptx 簡報'})
+        except Exception as exc:
+            self._send_json(500, {'ok': False, 'error': '解析檔案失敗：' + str(exc)[:160]})
 
     def _handle_case_upsert(self):
         length = int(self.headers.get('Content-Length', '0') or '0')
